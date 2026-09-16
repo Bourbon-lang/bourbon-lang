@@ -1,8 +1,8 @@
 #MISE description="Build and run the native compiler binary"
 #MISE depends=["ide-setup"]
-bazel build //compiler:zeylan
+bazel build //:bourbon
 if ($args.Count -eq 0) {
-  & bazel-bin/compiler/zeylan.exe repl
+  & bazel-bin/compiler/cli/bourbon.exe repl
 } else {
-  & bazel-bin/compiler/zeylan.exe $args
+  & bazel-bin/compiler/cli/bourbon.exe $args
 }

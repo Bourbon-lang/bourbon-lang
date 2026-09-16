@@ -137,6 +137,7 @@ public class SourceTest {
         );
     }
 
+
     private char randomCharacter() {
         return (char) RandomGenerator.getDefault().nextInt(' ', 'z');
     }

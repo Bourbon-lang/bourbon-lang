@@ -1,14 +1,17 @@
 package org.bourbon.compiler;
 
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
-import org.jspecify.annotations.NullMarked;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Stateful source for scanner.
@@ -38,9 +41,12 @@ public class Source implements CharSequence {
     }
 
     public CharSequence line(int line) {
+        LineIndex.checkLineNumber(line, lineIndex.lines());
+        if (line == lineIndex.lines()) return "";
+
         int startOffset = lineIndex.lineOffset(line);
         int endOffset = lineIndex.lineOffset(line + 1);
-        return subSequence(startOffset, endOffset);
+        return subSequence(startOffset, endOffset - 1);
     }
 
     @FunctionalInterface
@@ -58,15 +64,15 @@ public class Source implements CharSequence {
         return lineIndex.columnNumberOf(offset);
     }
 
-    int start() {
+    public int start() {
         return start;
     }
 
-    int current() {
+    public int current() {
         return current;
     }
 
-    int currentLine() {
+    public int currentLine() {
         return lineIndex.lineNumberOf(current);
     }
 
@@ -94,7 +100,7 @@ public class Source implements CharSequence {
         current = start;
     }
 
-    Source resetToLine(int line) {
+    public Source resetToLine(int line) {
         current = lineIndex.lineOffset(line);
         tokenStart();
         return this;
@@ -234,9 +240,23 @@ public class Source implements CharSequence {
         return named("<stream>").of(Content.read(stream));
     }
 
+    public static Source of(File file) throws IOException {
+        try (FileInputStream stream = new FileInputStream(file)) {
+            String sourceName = file.toString();
+            return named(sourceName).of(Content.read(stream));
+        }
+    }
+
     public static Source of(Path filePath) throws IOException {
-        String sourceName = filePath.getFileName().toString();
+        String sourceName = filePath.toString();
         return named(sourceName).of(Content.read(filePath));
+    }
+
+    public static Source of(URI uri) throws IOException {
+        try (var stream = uri.toURL().openStream()) {
+            String sourceName = uri.toString();
+            return named(sourceName).of(Content.read(stream));
+        }
     }
 
     public static Source stdIn() throws IOException {
@@ -260,7 +280,7 @@ public class Source implements CharSequence {
         }
     }
 
-    static abstract class Content {
+    public static abstract class Content {
         public static CharSequence read(InputStream input) throws IOException {
             return read(input, StandardCharsets.UTF_8);
         }

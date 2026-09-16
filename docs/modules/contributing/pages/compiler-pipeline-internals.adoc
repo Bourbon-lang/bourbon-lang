@@ -385,7 +385,7 @@ flowchart TD
 5. *Console Presentation (`AdvisoryConsole`)*: Consumes `Part` tokens and renders them according to the output media:
    * `AsciiAdvisoryConsole`: Emits clean, deterministic, unstyled ASCII text for headless test assertions and snapshot tests.
    * `AnsiAdvisoryConsole`: Applies ANSI colors, bold weights, and Unicode/NerdFont glyphs for interactive terminal and REPL use.
-6. *Character I/O Sink (`PrintWriter`)*: Foundational algebraic effect capability delegating raw character streaming to physical streams, in-memory buffers, or sockets without coupling formatters to mutable state.
+6. *Character I/O Sink (`PrintStackTrace`)*: Foundational algebraic effect capability delegating raw character streaming to physical streams, in-memory buffers, or sockets without coupling formatters to mutable state.
 
 === Emitting Diagnostic Facts
 

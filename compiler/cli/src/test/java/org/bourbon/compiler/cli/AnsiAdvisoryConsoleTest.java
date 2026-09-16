@@ -1,24 +1,5 @@
 package org.bourbon.compiler.cli;
 
-import static org.bourbon.compiler.advisory.Advisory.Severity.ERROR;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Code;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Gutter;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Location;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Message;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Pointer;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Severity;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Snippet;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Text;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Underline;
-import static org.bourbon.compiler.junit.CompilerAssertions.assertAnsiEquals;
-import static org.junit.jupiter.api.Assertions.assertAll;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
-import java.io.StringWriter;
-import java.util.List;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-
 import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.advisory.AdvisoryConsole;
 import org.bourbon.compiler.advisory.AdvisoryConsole.Part;
@@ -27,12 +8,26 @@ import org.bourbon.compiler.diagnostic.code.InternalErrorCode;
 import org.bourbon.compiler.diagnostic.code.SyntaxErrorCode;
 import org.bourbon.compiler.effects.Effects;
 import org.bourbon.compiler.effects.io.PrintWriter;
+import org.bourbon.compiler.effects.io.Stderr;
 import org.bourbon.compiler.util.Records;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.FieldSource;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.bourbon.compiler.advisory.Advisory.Severity.ERROR;
+import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.*;
+import static org.bourbon.compiler.junit.CompilerAssertions.assertAnsiEquals;
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class AnsiAdvisoryConsoleTest {
 
@@ -222,12 +217,16 @@ public class AnsiAdvisoryConsoleTest {
     }
 
     private String withAsciiEffects(@NonNull Runnable runnable) {
-        var writer = new StringWriter();
+        var stderr = new ByteArrayOutputStream();
+        var stream = new PrintStream(stderr, true, StandardCharsets.UTF_8);
+
         Effects.handle(runnable)
                 .with(AdvisoryConsole.Handler.class, new AsciiAdvisoryConsole())
-                .with(PrintWriter.Handler.class, PrintWriter.of(new java.io.PrintWriter(writer)))
+                .with(Stderr.Handler.class, Stderr.of(new java.io.PrintStream(stream)))
                 .call();
-        return writer.toString();
+
+        stream.flush();
+        return stderr.toString(StandardCharsets.UTF_8);
     }
 
     private String withEffects(AnsiAdvisoryConsole.Style style, @NonNull Runnable runnable) {
@@ -235,13 +234,17 @@ public class AnsiAdvisoryConsoleTest {
     }
 
     private String withEffects(AnsiAdvisoryConsole.Style style, boolean hasColor, @NonNull Runnable runnable) {
-        var writer = new StringWriter();
+        var stderr = new ByteArrayOutputStream();
+        var stream = new PrintStream(stderr, true, StandardCharsets.UTF_8);
+
         Effects.handle(runnable)
                 .with(AdvisoryConsole.Handler.class, new AnsiAdvisoryConsole(style))
                 .with(Terminal.Handler.class, Terminal.virtual(hasColor))
-                .with(PrintWriter.Handler.class, PrintWriter.of(new java.io.PrintWriter(writer)))
+                .with(PrintWriter.Handler.class, Stderr.of(new java.io.PrintStream(stream)))
                 .call();
-        return writer.toString();
+
+        stream.flush();
+        return stderr.toString(StandardCharsets.UTF_8);
     }
 
     private static Arguments.ArgumentSet argumentSet(Part[] parts, String expectedOutput) {

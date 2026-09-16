@@ -44,9 +44,9 @@ java_library(
 
 # Standard JVM-based executable
 java_binary(
-    name = "compiler_jvm",
+    name = "bourbon_jvm",
     jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
-    main_class = "org.bourbon.compiler.Main",
+    main_class = "org.bourbon.compiler.cli.Main",
     visibility = ["//visibility:public"],
     runtime_deps = [":cli"],
 )
@@ -58,7 +58,7 @@ native_image(
     extra_args = [
         "--enable-native-access=ALL-UNNAMED",
     ],
-    main_class = "org.bourbon.compiler.Main",
+    main_class = "org.bourbon.compiler.cli.Main",
     visibility = ["//visibility:public"],
     deps = [
         ":cli",

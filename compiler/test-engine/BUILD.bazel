@@ -1,0 +1,48 @@
+load("@contrib_rules_jvm//java:defs.bzl", "java_test_suite")
+load("@rules_java//java:defs.bzl", "java_library")
+
+java_library(
+    name = "test_engine",
+    testonly = True,
+    srcs = glob(["src/main/java/**/*.java"]),
+    resources = glob([
+        "src/main/resources/**",
+    ]),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//compiler/core",
+        "//compiler/test-support:test_support",
+        "@maven//:org_jetbrains_teamcity_serviceMessages",
+        "@maven//:org_jline_jline_terminal",
+        "@maven//:org_jspecify_jspecify",
+        "@maven//:org_junit_jupiter_junit_jupiter_api",
+        "@maven//:org_junit_jupiter_junit_jupiter_engine",
+        "@maven//:org_junit_platform_junit_platform_commons",
+        "@maven//:org_junit_platform_junit_platform_engine",
+        "@maven//:org_junit_platform_junit_platform_launcher",
+        "@maven//:org_junit_platform_junit_platform_reporting",
+        "@maven//:org_opentest4j_opentest4j",
+    ],
+)
+
+# JUnit 5 Compiler Test Suite
+java_test_suite(
+    name = "tests",
+    srcs = glob(["src/test/java/**/*.java"]),
+    runner = "junit5",
+    runtime_deps = [
+        "@maven//:org_junit_jupiter_junit_jupiter_engine",
+        "@maven//:org_junit_platform_junit_platform_launcher",
+        "@maven//:org_junit_platform_junit_platform_reporting",
+    ],
+    deps = [
+        ":test_engine",
+        "//compiler/core",
+        "//compiler/test-support:test_support",
+        "@maven//:org_jspecify_jspecify",
+        "@maven//:org_junit_jupiter_junit_jupiter_api",
+        "@maven//:org_junit_jupiter_junit_jupiter_params",
+        "@maven//:org_junit_platform_junit_platform_commons",
+        "@maven//:org_opentest4j_opentest4j",
+    ],
+)

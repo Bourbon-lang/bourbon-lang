@@ -14,10 +14,13 @@ IntelliJ IDEA supports native TextMate bundles out-of-the-box.
 
 1. Open **Settings** (or **Preferences** on macOS) via `Cmd + ,` or `Ctrl + Alt + S`.
 2. Go to **Editor** -> **TextMate Bundles**.
-3. Click the **+** (Add) button at the top right of the bundle list.
-4. Choose the path to this `bourbon-test` directory.
-5. Click **Apply** and **OK**.
-6. Open any `*.bourbon.txt` scanner test case file to see it in action.
+3. If not already added, click the **+** (Add) button and choose the path to this `bourbon-test` directory.
+4. Ensure the checkbox next to **Bourbon Scanner Test Highlighter** is **checked (enabled)**.
+5. Check file associations under **Editor** -> **File Types**:
+   - If `*.bourbon.txt` is listed under **Auto-detect file type by content** or **Text**, remove it so IntelliJ doesn't force plain text.
+   - Under **TextMate**, ensure `*.bourbon.txt` (and `*.bourbon.txt.disabled`) is present in the registered patterns.
+6. Click **Apply** and **OK**.
+7. Open any `*.bourbon.txt` scanner test case file to see it highlighted.
 
 ---
 
@@ -35,20 +38,23 @@ To install it locally:
 
 ---
 
-## Grammar Highlighting Details
+## Grammar Highlighting Details (IntelliJ-Compatible Scopes)
 
-| Section | Regex Pattern/Logic | Highlighted Scope |
-| :--- | :--- | :--- |
-| **Header Separator** | `\A(={3,})\s*$` | `punctuation.definition.separator.header` |
-| **Header Title** | Line between `===` boundaries | `entity.name.section` |
-| **Source Section** | Block from Header end to first `---` | *None (plain/unhighlighted)* |
-| **Separators** | `^(-{3,})\s*$` | `punctuation.definition.separator` |
-| **Comments** | `^\s*(#.*)$` | `comment.line.number-sign` |
-| **Token Type** | `[A-Z_][A-Z0-9_]*` (before `@`) | `support.type.token` |
-| **Lexeme/Literal** | Quoted/raw token value before `@` | `string.unquoted.lexeme` |
-| **At Sign** | `@` | `punctuation.separator.at` |
-| **Column/Range** | Column number, offsets `[start..end]` | `constant.numeric` |
-| **Diagnostic Errors** | `✗ error[CODE]: message` | `invalid.illegal` |
-| **Diagnostic Warnings** | `⚠ warning[CODE]: message` | `invalid.deprecated` |
-| **Diagnostic Gutter** | `\|` line column indicator | `punctuation.separator.gutter` |
-| **Label caret mark** | `^^^` underline | `markup.underline.diagnostic` |
+| Section | Regex Pattern/Logic | Highlighted Scope | IntelliJ Color Mapping |
+| :--- | :--- | :--- | :--- |
+| **Header Separator** | `^(={3,})\s*$` | `markup.heading.separator` | `HEADING` (Bold) |
+| **Header Title** | Line between `===` boundaries | `entity.name.class.title` | `CLASS_NAME` (Cyan/Yellow) |
+| **Source Section** | Lines before first `---` | *None (plain/unhighlighted)* | Default Editor Text |
+| **Separators** | `^(-{3,})\s*$` | `keyword.operator.separator` | `OPERATION_SIGN` / `KEYWORD` |
+| **Comments** | `^\s*(#.*)$` | `comment.line.number-sign` | `LINE_COMMENT` (Gray) |
+| **Token Type** | `[A-Z_][A-Z0-9_]*` (before `@`) | `entity.name.class.token` | `CLASS_NAME` (Cyan/Yellow) |
+| **Lexeme/Literal** | Value before `@` | `string.lexeme` | `STRING` (Green) |
+| **At Sign** | `@` | `keyword.operator.at` | `OPERATION_SIGN` |
+| **Column/Range** | Column number, offsets `[start..end]` | `constant.numeric` | `NUMBER` (Blue) |
+| **Diagnostic Errors** | `error[CODE]: message` | `invalid` | `BAD_CHARACTER` (Red) |
+| **Diagnostic Warnings** | `warning[CODE]: message` | `invalid.deprecated` | `DEPRECATED_ATTRIBUTES` |
+| **Diagnostic Info/Notes** | `note/info[CODE]: message` | `markup.bold` | `BOLD` |
+| **Diagnostic Code** | `[SYN0001]` | `constant.language.code` | `CONSTANT` (Purple) |
+| **Diagnostic Arrow** | `-->` | `keyword.operator.arrow` | `OPERATION_SIGN` |
+| **Diagnostic Gutter** | `\|` line column indicator | `keyword.operator.gutter` | `OPERATION_SIGN` |
+| **Label caret mark** | `^^^` underline | `markup.underline` | `UNDERLINE` |

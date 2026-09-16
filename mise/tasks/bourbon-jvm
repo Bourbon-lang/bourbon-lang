@@ -2,10 +2,10 @@
 #MISE description="Build and run the JVM-based compiler"
 #MISE depends=["ide-setup"]
 
-bazel build //compiler:compiler_jvm
+bazel build //:bourbon_jvm
 
 if [ $# -eq 0 ]; then
-  exec bazel-bin/compiler/compiler_jvm repl
+  exec bazel-bin/compiler/cli/bourbon_jvm repl
 else
-  exec bazel-bin/compiler/compiler_jvm "$@"
+  exec bazel-bin/compiler/cli/bourbon_jvm "$@"
 fi

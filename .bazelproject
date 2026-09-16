@@ -7,8 +7,11 @@ directories:
   -bazel-testlogs
   -node_modules
   -build
-  -mise
+
 test_sources:
-  compiler/src/test/java
+  compiler/core/src/test/java
+  compiler/cli/src/test/java
+  compiler/test-engine/src/test/java
+
 
 try_import .bazelproject.user

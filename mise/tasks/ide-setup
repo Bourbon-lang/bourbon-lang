@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 #MISE description="Configure .bazelproject.user with the local mise Java path for IntelliJ"
 
+TARGET_FILE=".bazelproject.user"
 JAVA_PATH="$(mise where java)"
 
-cat << EOF > .bazelproject.user
+PROPOSED_CONTENT=$(cat << EOF
 ide_java_home_override: ${JAVA_PATH}
 java_language_level: 25
 EOF
+)
 
-echo "Configured .bazelproject.user with ide_java_home_override: ${JAVA_PATH}"
+# If the file exists and content hasn't changed, do not touch mtime
+if [ -f "$TARGET_FILE" ] && echo "$PROPOSED_CONTENT" | cmp -s - "$TARGET_FILE"; then
+    exit 0
+fi
+
+echo "$PROPOSED_CONTENT" > "$TARGET_FILE"
+echo "Updated $TARGET_FILE with ide_java_home_override: ${JAVA_PATH}"

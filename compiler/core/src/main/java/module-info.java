@@ -10,4 +10,8 @@ module bourbon.compiler {
     exports org.bourbon.compiler.diagnostic;
     exports org.bourbon.compiler.diagnostic.code;
     exports org.bourbon.compiler.advisory;
+
+    uses org.bourbon.compiler.effects.EffectsProvider;
+    provides org.bourbon.compiler.effects.EffectsProvider
+            with org.bourbon.compiler.effects.io.SystemIoEffects;
 }

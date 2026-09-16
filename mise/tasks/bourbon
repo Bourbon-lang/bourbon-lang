@@ -2,10 +2,10 @@
 #MISE description="Build and run the native compiler binary"
 #MISE depends=["ide-setup"]
 
-bazel build //compiler:zeylan
+bazel build //:bourbon
 
 if [ $# -eq 0 ]; then
-  exec bazel-bin/compiler/zeylan repl
+  exec bazel-bin/compiler/cli/bourbon repl
 else
-  exec bazel-bin/compiler/zeylan "$@"
+  exec bazel-bin/compiler/cli/bourbon "$@"
 fi

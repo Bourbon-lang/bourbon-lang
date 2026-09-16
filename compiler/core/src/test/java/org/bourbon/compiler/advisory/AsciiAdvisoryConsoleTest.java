@@ -1,28 +1,11 @@
 package org.bourbon.compiler.advisory;
 
-import static org.bourbon.compiler.advisory.Advisory.Severity.ERROR;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Code;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Gutter;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Location;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Message;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Pointer;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Severity;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Snippet;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Text;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Underline;
-
-import java.io.StringWriter;
-import java.util.List;
-import java.util.Locale;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
-
 import org.bourbon.compiler.advisory.AdvisoryConsole.Part;
 import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.diagnostic.code.InternalErrorCode;
 import org.bourbon.compiler.diagnostic.code.SyntaxErrorCode;
 import org.bourbon.compiler.effects.Effects;
-import org.bourbon.compiler.effects.io.PrintWriter;
+import org.bourbon.compiler.effects.io.Stderr;
 import org.bourbon.compiler.util.Records;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Assertions;
@@ -30,6 +13,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.FieldSource;
+
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import static org.bourbon.compiler.advisory.Advisory.Severity.ERROR;
+import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.*;
 
 public class AsciiAdvisoryConsoleTest {
 
@@ -114,12 +108,15 @@ public class AsciiAdvisoryConsoleTest {
     }
 
     private String withEffects(@NonNull Runnable runnable) {
-        var writer = new StringWriter();
+        var stderr = new ByteArrayOutputStream();
+        var stream = new PrintStream(stderr, true, StandardCharsets.UTF_8);
         Effects.handle(runnable)
                 .with(AdvisoryConsole.Handler.class, new AsciiAdvisoryConsole())
-                .with(PrintWriter.Handler.class, PrintWriter.of(new java.io.PrintWriter(writer)))
+                .with(Stderr.Handler.class, Stderr.of(new java.io.PrintStream(stream)))
                 .call();
-        return writer.toString();
+
+        stream.flush();
+        return stderr.toString(StandardCharsets.UTF_8);
     }
 
     private static @NonNull Runnable getRunnable(Part[] parts) {

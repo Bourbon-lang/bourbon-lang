@@ -1,0 +1,31 @@
+load("@rules_java//java:defs.bzl", "java_library", "java_test")
+
+TEST_FILES = glob(
+    [
+        "scanner/**/*.bourbon.txt",
+        "scanner/**/*.bourbon.txt.disabled",
+    ],
+    allow_empty = True,
+)
+
+java_test(
+    name = "tests",
+    args = [
+        "--select-directory",
+        "compiler/tests/scanner",
+        "-o",
+        "teamcity",
+    ],
+    data = TEST_FILES,
+    jvm_flags = [
+        "--enable-native-access=ALL-UNNAMED",
+        "-Djava.util.logging.config.file=compiler/tests/logging.properties",
+    ],
+    main_class = "org.bourbon.compiler.testengine.BourbonTestLauncher",
+    use_testrunner = False,
+    runtime_deps = [
+        "//compiler/test-engine:test_engine",
+        "@maven//:org_junit_platform_junit_platform_console",
+        "@maven//:org_junit_platform_junit_platform_launcher",
+    ],
+)

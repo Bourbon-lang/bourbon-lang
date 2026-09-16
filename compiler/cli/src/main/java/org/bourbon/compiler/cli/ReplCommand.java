@@ -1,12 +1,5 @@
 package org.bourbon.compiler.cli;
 
-import static org.bourbon.compiler.cli.AnsiAdvisoryConsole.Style.NerdFont;
-
-import java.io.IOException;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.concurrent.Callable;
-
 import org.bourbon.compiler.Scanner;
 import org.bourbon.compiler.Source;
 import org.bourbon.compiler.advisory.Advisory;
@@ -24,8 +17,14 @@ import org.jline.reader.LineReader;
 import org.jline.reader.LineReaderBuilder;
 import org.jline.reader.UserInterruptException;
 import org.jline.terminal.TerminalBuilder;
-
 import picocli.CommandLine.Command;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.Callable;
+
+import static org.bourbon.compiler.cli.AnsiAdvisoryConsole.Style.NerdFont;
 
 @Command(
     name = "repl",
@@ -85,12 +84,10 @@ public final class ReplCommand implements Callable<Integer> {
                         .with(Catalog.Handler.class, Catalog.builder()
                                 .add(DiagnosticCode::standardErrorCodes)
                                 .build())
-                        .with(Diagnostic.Handler.class, DiagnosticPipeline.to(new Consultant())
+                        .with(Diagnostic.Handler.class, DiagnosticPipeline.of()
                                 .layer(DiagnosticLayer.validating())
-                                .build())
-                        .with(Advisory.Handler.class, new AdvisoryLayout(name ->
-                                // FIXME: Make source content dependent on source name
-                                Source.named(name).of(source.content())))
+                                .to(new Consultant()))
+                        .with(Advisory.Handler.class, new AdvisoryLayout())
                         .with(AdvisoryConsole.Handler.class, new AnsiAdvisoryConsole(NerdFont))
                         .with(Terminal.Handler.class, Terminal.of(terminal))
                         .get();

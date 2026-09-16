@@ -1,23 +1,14 @@
 package org.bourbon.compiler.advisory;
 
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Code;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Gutter;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Location;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Message;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Pointer;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Severity;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Snippet;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Text;
-import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Underline;
+import org.bourbon.compiler.Sources;
 
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
-import org.bourbon.compiler.Source;
+import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.*;
 
 /// An {@link Advisory.Handler} sink that formats advisories onto character-grid media via {@link AdvisoryConsole}.
 ///
@@ -26,12 +17,6 @@ import org.bourbon.compiler.Source;
 /// - Calculates line number gutter widths based on the span line numbers.
 /// - Enforces 1:1 label pairing, ensuring every annotation is preceded directly by its corresponding source line.
 public class AdvisoryLayout implements Advisory.Handler {
-    private final Function<String, Source> sources;
-
-    /// Creates a layout handler that resolves source files by name using {@code sources}.
-    public AdvisoryLayout(Function<String, Source> sources) {
-        this.sources = sources;
-    }
 
     @Override
     public void submit(Advisory advisory) {
@@ -57,7 +42,7 @@ public class AdvisoryLayout implements Advisory.Handler {
                             .findFirst()
                             .orElseGet(annotations::getFirst);
 
-                    var source = sources.apply(sourceName);
+                    var source = Sources.require(sourceName);
                     AdvisoryConsole.println(Pointer(gutterWidth), Location(sourceName, primary.line(), primary.column()));
                     AdvisoryConsole.println(Gutter(gutterWidth));
 

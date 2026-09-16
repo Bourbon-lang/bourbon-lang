@@ -21,6 +21,10 @@ java_library(
     plugins = [
         ":nullaway",
     ],
+    resources = glob(
+        ["src/main/resources/**"],
+        allow_empty = True,
+    ),
     visibility = ["//visibility:public"],
     deps = [
         "@maven//:org_jspecify_jspecify",
@@ -31,8 +35,8 @@ java_library(
 java_test_suite(
     name = "tests",
     srcs = glob(["src/test/java/**/*.java"]),
-    resources = glob(["src/test/resources/**"]),
     runner = "junit5",
+    visibility = ["//visibility:public"],
     runtime_deps = [
         "@maven//:org_junit_jupiter_junit_jupiter_engine",
         "@maven//:org_junit_platform_junit_platform_launcher",

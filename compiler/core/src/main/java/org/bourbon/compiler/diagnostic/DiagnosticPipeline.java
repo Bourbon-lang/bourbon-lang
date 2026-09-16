@@ -7,14 +7,9 @@ import java.util.List;
 public final class DiagnosticPipeline {
 
     private final List<DiagnosticLayer> layers = new ArrayList<>();
-    private final Diagnostic.Handler sink;
 
-    public DiagnosticPipeline(Diagnostic.Handler sink) {
-        this.sink = sink;
-    }
-
-    public static DiagnosticPipeline to(Diagnostic.Handler sink) {
-        return new DiagnosticPipeline(sink);
+    public static DiagnosticPipeline of() {
+        return new DiagnosticPipeline();
     }
 
     public DiagnosticPipeline layer(DiagnosticLayer layer) {
@@ -22,11 +17,11 @@ public final class DiagnosticPipeline {
         return this;
     }
 
-    /// Assembles the onion from inside out
-    public Diagnostic.Handler build() {
+    /// Assembles diagnostic pipeline as diagnostic handler
+    public Diagnostic.Handler to(Diagnostic.Handler sink) {
         Diagnostic.Handler current = sink;
-        for (int i = layers.size() - 1; i >= 0; i--) {
-            current = layers.get(i).apply(current);
+        for (var layer  : layers.reversed()) {
+            current = layer.apply(current);
         }
         return current;
     }

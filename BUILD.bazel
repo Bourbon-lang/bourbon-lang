@@ -34,7 +34,7 @@ filegroup(
     name = "build",
     srcs = [
         "//compiler/cli:bourbon",
-        "//compiler/cli:compiler_jvm",
+        "//compiler/cli:bourbon_jvm",
     ],
     visibility = ["//visibility:public"],
 )
@@ -44,6 +44,20 @@ test_suite(
     tests = [
         "//compiler/cli:tests",
         "//compiler/core:tests",
+        "//compiler/test-engine:tests",
+        "//compiler/tests",
     ],
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "bourbon",
+    actual = "//compiler/cli:bourbon",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "bourbon_jvm",
+    actual = "//compiler/cli:bourbon_jvm",
     visibility = ["//visibility:public"],
 )

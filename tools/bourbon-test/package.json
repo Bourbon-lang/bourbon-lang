@@ -13,8 +13,9 @@
   "contributes": {
     "languages": [{
       "id": "bourbon-test",
-      "aliases": ["Bourbon Scanner Test Case"],
-      "extensions": [".bourbon.txt"]
+      "aliases": ["Bourbon Scanner Test Case", "bourbon-test"],
+      "extensions": [".bourbon.txt", ".bourbon.txt.disabled"],
+      "filenamePatterns": ["*.bourbon.txt", "*.bourbon.txt.disabled"]
     }],
     "grammars": [{
       "language": "bourbon-test",

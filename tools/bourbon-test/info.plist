@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>name</key>
+    <string>Bourbon Scanner Test Highlighter</string>
+    <key>uuid</key>
+    <string>4F2F1B2E-6D7C-4C9D-A32F-5F1E2B0C3A4D</string>
+    <key>description</key>
+    <string>Syntax highlighting for Bourbon token scanner test case files.</string>
+</dict>
+</plist>

@@ -1,10 +1,10 @@
 package org.bourbon.compiler.effects.io;
 
-import java.util.Locale;
-
 import org.bourbon.compiler.advisory.AdvisoryConsole;
 import org.bourbon.compiler.effects.Effect;
 import org.bourbon.compiler.effects.Effects;
+
+import java.util.Locale;
 
 /// An algebraic effect for character-level text output streaming.
 ///
@@ -191,12 +191,16 @@ public final class PrintWriter {
         return new JavaPrintWriter(new java.io.PrintWriter(stream));
     }
 
+    public static PrintWriter.Handler of(OutputHandler handler) {
+        return handler;
+    }
+
     public static PrintWriter.Handler stdOut() {
-        return PrintWriter.of(System.out);
+        return of(Stdout.system());
     }
 
     public static PrintWriter.Handler stdErr() {
-        return PrintWriter.of(System.err);
+        return of(Stderr.system());
     }
 
     /// Adapter record wrapping a {@link java.io.PrintWriter} as a {@link PrintWriter.Handler}.
@@ -242,8 +246,7 @@ public final class PrintWriter {
             writer.println(x);
         }
 
-        @Override
-        public void println(String message) {
+        @Override public void println(String message) {
             writer.println(message);
         }
 
@@ -288,5 +291,4 @@ public final class PrintWriter {
         }
 
     }
-
 }

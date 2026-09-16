@@ -93,7 +93,7 @@ When an interface or mixin changes its public contract (e.g. adding an abstract 
 
 === 3. Lexical Scope Environments (Contextual Extensions)
 When resolving completions or diagnostics for contextual extensions (`object extends Target with ...`):
-* Extensions are stored in the local lexical symbol table (`Environment`).
+* Extensions are stored in the local lexical symbol table (`Configuration`).
 * Typing `Target.` at line $L$, column $C$ asks the environment for all members visible on `Target` at that scope coordinate.
 * The LSP synthesizes the member set on the fly ($\text{members}(T) \cup \text{members}(\text{Extension})$) without requiring global reindexing.
 
