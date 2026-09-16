@@ -2,8 +2,6 @@ package org.bourbon.compiler.advisory;
 
 import java.util.Locale;
 
-import org.bourbon.compiler.advisory.Advisory.Severity;
-import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.io.PrintWriter;
 
 public record AsciiAdvisoryConsole() implements AdvisoryConsole.Handler {

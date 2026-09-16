@@ -1,7 +1,4 @@
-package org.bourbon.compiler;
-
-import org.bourbon.compiler.cli.BourbonCommand;
-import org.bourbon.compiler.cli.Sysexits;
+package org.bourbon.compiler.cli;
 
 import picocli.CommandLine;
 

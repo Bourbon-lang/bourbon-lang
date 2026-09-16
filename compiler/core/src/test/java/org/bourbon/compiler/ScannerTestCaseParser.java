@@ -142,7 +142,7 @@ class ScannerTestCaseParser {
         }
 
         var sourceText = source.subSequence(startOffset, source.current());
-        var lineOffsets = source.lineOffsets().slice(startLine, source.currentLine());
+        var lineOffsets = source.lineOffsets().slice(startLine, source.currentLine() - 1);
 
         return new TestCaseSource(sourceText.toString(), lineOffsets);
     }

@@ -17,16 +17,9 @@ java_plugin(
     ],
 )
 
-# 1. Pure compiler core library
 java_library(
-    name = "compiler_lib",
-    srcs = glob(
-        ["src/main/java/**/*.java"],
-        #exclude = [
-        #    "src/main/java/org/bourbon/compiler/cli/**",
-        #    "src/main/java/org/bourbon/compiler/Main.java",
-        #],
-    ),
+    name = "cli",
+    srcs = glob(["src/main/java/**/*.java"]),
     javacopts = [
         "-Xep:NullAway:ERROR",
         "-XepOpt:NullAway:AnnotatedPackages=org.bourbon",
@@ -39,6 +32,7 @@ java_library(
     ],
     visibility = ["//visibility:private"],
     deps = [
+        "//compiler/core",
         "@maven//:info_picocli_picocli",
         "@maven//:org_jline_jansi",
         "@maven//:org_jline_jline_reader",
@@ -54,7 +48,7 @@ java_binary(
     jvm_flags = ["--enable-native-access=ALL-UNNAMED"],
     main_class = "org.bourbon.compiler.Main",
     visibility = ["//visibility:public"],
-    runtime_deps = [":compiler_lib"],
+    runtime_deps = [":cli"],
 )
 
 # Compiled standalone Native Image executable
@@ -67,15 +61,14 @@ native_image(
     main_class = "org.bourbon.compiler.Main",
     visibility = ["//visibility:public"],
     deps = [
-        ":compiler_lib",
+        ":cli",
     ],
 )
 
 # JUnit 5 Compiler Test Suite
 java_test_suite(
-    name = "compiler_tests",
+    name = "tests",
     srcs = glob(["src/test/java/**/*.java"]),
-    resources = glob(["src/test/resources/**"]),
     runner = "junit5",
     runtime_deps = [
         "@maven//:org_junit_jupiter_junit_jupiter_engine",
@@ -83,7 +76,9 @@ java_test_suite(
         "@maven//:org_junit_platform_junit_platform_reporting",
     ],
     deps = [
-        ":compiler_lib",
+        ":cli",
+        "//compiler/core",
+        "//compiler/test-support:test_support",
         "@maven//:org_jline_jansi",
         "@maven//:org_jline_jline_reader",
         "@maven//:org_jline_jline_terminal",

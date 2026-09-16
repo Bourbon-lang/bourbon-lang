@@ -33,8 +33,8 @@ filegroup(
 filegroup(
     name = "build",
     srcs = [
-        "//compiler:compiler_jvm",
-        "//compiler:bourbon",
+        "//compiler/cli:bourbon",
+        "//compiler/cli:compiler_jvm",
     ],
     visibility = ["//visibility:public"],
 )
@@ -42,8 +42,8 @@ filegroup(
 test_suite(
     name = "test",
     tests = [
-        "//compiler:compiler_tests",
+        "//compiler/cli:tests",
+        "//compiler/core:tests",
     ],
     visibility = ["//visibility:public"],
 )
-
