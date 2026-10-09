@@ -1,0 +1,237 @@
+= RFC: Guarded Assertions & Non-Local Escapes (`assert ... else`)
+:navtitle: Guarded Assertions (`assert ... else`)
+:stem: latexmath
+
+* **Status**: Proposed / Draft
+* **Author**: Bourbon Design Group & Contributors
+* **Date**: 2026-10-17
+
+== Background & Problem Statement
+
+In Ceylon and Bourbon, the `assert` statement validates runtime conditions (`is`, `exists`, boolean expressions, and xref:type-predicates.adoc[Set-Theoretic Type Predicates]) and narrows the types of variables in the enclosing lexical scope for all subsequent statements:
+
+[source,bourbon]
+----
+assert (exists user = findUser(id), is ActiveUser user);
+// Downstream in the block, `user` is statically proven to exist and have type `ActiveUser`!
+----
+
+However, standard Ceylon `assert (condition);` has a rigid limitation: **upon failure, it always triggers a single, fixed assertion error** (`AssertionError`).
+In production systems, parsers, and domain services, failing a precondition or type refinement almost always requires a context-specific non-local exit:
+
+1. **Raising a Domain Algebraic Effect**: Emitting a typed capability such as `Failure.raise(ValidationError(...))` or `DiagnosticReporter.report(...)`.
+2. **Early Control-Flow Exit**: Returning `null`, a fallback result (`return Missing(expected)`), or breaking/continuing a loop (`break`, `continue`).
+
+Without a custom failure clause on `assert`, developers are forced to abandon `assert` in production code and fall back to negated `if (!...)` blocks, nested indentation ("arrow anti-pattern"), or duplicate variable bindings.
+
+=== Limitations of Existing Approaches
+
+* **Negated `if (!...)` Early Returns**:
+  ** Requires manually applying De Morgan's laws to compound conditions (`if (!(exists user && is ActiveUser user))`), which is error-prone and cannot bind new inline variables (`exists user = findUser(id)`) for the outer scope.
+* **Swift's `guard ... else { ... }` & Rust's `let ... else { ... }`**:
+  ** Swift introduces a separate `guard` keyword that duplicates `assert` syntax and requires a `{ ... }` block even for single-expression escapes.
+  ** Rust's `let Pattern = expr else { ... }` is restricted to single pattern bindings and cannot combine multiple conditions or invoke reusable multi-variable type predicates.
+* **Dedicated `void` Assertion Functions (`asserts x is T` in TypeScript)**:
+  ** Forces developers to write two versions of every check (a `Boolean` predicate for `if` branches and a `void` assertion function for linear flow) and hides non-local control flow at the call site.
+
+== Proposed Design
+
+We propose extending Bourbon's `assert` statement with an optional **`else =>` (or `else { ... }`) escape clause**—unifying invariant assertions, Swift-style `guard` statements, Rust-style `let ... else` bindings, and effectful validation under Ceylon's existing `assert` keyword without introducing new keywords.
+
+This proposal provides:
+
+1. **Effectful Non-Local Escapes (`assert (...) else => Failure.raise(...)`)**:
+   When the `else` branch evaluates to `Nothing` (via a non-resumable algebraic effect or `panic`), the compiler narrows the active flow environment for all subsequent statements while tracking the performed effect in the function's capability signature.
+2. **Early Control-Flow Exits (`assert (...) else => return ...`)**:
+   Concise single-expression early exits (`return`, `break`, `continue`) that eliminate `if (!...)` negation and preserve outer-scope variable bindings (`exists x = ...`).
+3. **Seamless Integration with Type Predicates**:
+   Consumes any reusable xref:type-predicates.adoc[`Boolean ... ensures` type predicate] directly, turning any boolean predicate into a statement-level linear assertion.
+
+---
+
+== 1. Syntax & Grammar Specification
+
+The `assert` statement is extended with an optional `else` clause supporting either a concise fat-arrow escape (`else =>`) or a divergent statement block (`else { ... }`):
+
+[source,ebnf]
+----
+AssertStatement        ::= "assert" "(" ConditionList ")" [ AssertElse ]? ";"
+
+AssertElse             ::= "else" "=>" ControlOrDivergentExpr
+                         | "else" Block
+
+ControlOrDivergentExpr ::= "return" [ Expression ]?
+                         | "break"
+                         | "continue"
+                         | Expression   /* must have static type `Nothing` */
+----
+
+---
+
+== 2. Operational Modes & Examples
+
+=== 2.1 Mode 1: Effectful Validation (`else => Failure.raise(...)`)
+
+In Bourbon, raising an error is modeled as a non-resumable (0-shot) algebraic effect (`Failure.raise(...)`) whose return type is the bottom type `Nothing` (latexmath:[\bot]).
+Because `Nothing` inhabits no values, the compiler statically proves that the `else` branch never falls through into the subsequent statements:
+
+[source,bourbon]
+----
+shared Boolean isActiveUser(Anything entity)
+    ensures User entity
+    => entity.isActive;
+
+shared Receipt processOrder(Anything rawEntity, Order order)
+    performs Failure<ValidationError> {
+
+    // Validates the predicate; raises ValidationError if false
+    assert (isActiveUser(rawEntity))
+        else => Failure.raise(ValidationError("Entity is not an active User"));
+
+    // Downstream in the linear control flow, `rawEntity` is statically narrowed to `User`!
+    return createReceipt(rawEntity.id, rawEntity.email, order);
+}
+----
+
+* **Downstream Narrowing**: `rawEntity` is narrowed to `User` for the remainder of `processOrder`.
+* **Automatic Effect Inference**: The compiler sees `Failure.raise(...)` in the `else =>` clause and verifies (or infers) `performs Failure<ValidationError>`.
+* **Handler Subtraction**: Wrapping the call in `handle ... with` eliminates `Failure<ValidationError>` from the caller's effect signature via relative complement (`(E | Failure<ValidationError>) \ Failure<ValidationError>`).
+
+=== 2.2 Mode 2: Early Control-Flow Guard (`else => return ...`)
+
+When a function handles mismatches by returning early (or breaking/continuing a loop), `else => return ...` replaces Swift's `guard` and Rust's `let ... else` without introducing a new keyword:
+
+[source,bourbon]
+----
+shared ScannerAssertion? matchExactTokens(Expectation expected, Actual actual) {
+    assert (sameToken(expected, actual))
+        else => return null;
+
+    // Both `expected` (ExpectedToken) and `actual` (ActualToken) are narrowed here!
+    if (expected.startOffset == actual.startOffset) {
+        return CompareToken(expected, actual);
+    }
+    return null;
+}
+----
+
+Furthermore, unlike negated `if (!...)` checks, `assert (...) else =>` can **introduce and narrow new scoped bindings** directly into the enclosing block:
+
+[source,bourbon]
+----
+shared void handleRequest(Request req) {
+    assert (exists authHeader = req.header("Authorization"),
+            is BearerToken token = parseToken(authHeader))
+        else => return;
+
+    // Both `authHeader` (String) and `token` (BearerToken) are in scope and narrowed!
+    authenticate(token);
+}
+----
+
+=== 2.3 Mode 3: Multi-Statement Escape Block (`else { ... }`)
+
+When failure handling requires logging or side effects prior to exiting, a block `else { ... }` may be used instead of `else =>`:
+
+[source,bourbon]
+----
+assert (sameToken(expected, actual)) else {
+    Logger.debug("Token mismatch at offset ``actual.startOffset``");
+    return Missing(expected);
+};
+----
+
+The compiler enforces that every control-flow path through the `else { ... }` block terminates via `return`, `break`, `continue`, `panic`, or an expression of type `Nothing`.
+
+=== 2.4 Mode 4: Default Unadorned Assertion (`assert (condition);`)
+
+When the `else` clause is omitted, `assert (condition);` preserves standard Ceylon semantics—invoking the default assertion failure mechanism (`Assertion.fail(...)` / `panic`) with an automatically synthesized diagnostic detailing which condition in the `ConditionList` failed.
+
+[NOTE]
+====
+**Why `assert` Is a Statement Rather Than a Fallback Value Expression:**
+A general `ConditionList` inside `assert (...)` can contain arbitrary boolean tests, multiple variable bindings (`exists a = ..., is B b = ...`), or multi-parameter predicates (`sameToken(expected, actual)`).
+Consequently, `assert (...)` does not have a single implicit "resulting value" to return as an expression.
+
+When a developer wants an **expression** that tests a condition (similar to Rust's `if let`) and yields either a narrowed value or an alternate fallback value, Bourbon's `if (...) then ... else ...` expression already handles this without ambiguity because `then` explicitly names the yielded value:
+
+[source,bourbon]
+----
+// Binding a new variable with a fallback value:
+User currentUser = if (is ActiveUser u = findUser(id))
+    then u
+    else GuestUser.default;
+
+// Narrowing an existing variable via a type predicate with a fallback value:
+User activeOrGuest = if (isActiveUser(rawEntity))
+    then rawEntity
+    else GuestUser.default;
+----
+====
+
+---
+
+== 3. Static Semantics & Flow Typing Rules
+
+=== 3.1 Non-Resumability Invariant for `assert ... else`
+
+For `assert (P) else => E;` to soundly narrow the variables in `P` for subsequent statements in the enclosing block, the `else` branch **must not fall through**.
+The compiler verifies that the `else` branch either:
+
+1. Executes a lexical control-flow jump (`return`, `break`, `continue`), OR
+2. Evaluates an expression of static type **`Nothing`** (such as `panic(...)` or a `terminal` 0-shot effect operation like `Failure.raise(...)`).
+
+[IMPORTANT]
+====
+**Resumable Effects Are Rejected in `assert ... else`:**
+If an effect operation returns `Void` or a value type `T` (meaning a handler could invoke `resume(...)` and continue execution), calling it as the sole statement in `assert (...) else => ...` is a compile-time error because resumption would enter the downstream block where `P` was assumed to hold.
+Only operations returning `Nothing` (non-resumable / `terminal` effects) satisfy the divergence requirement.
+====
+
+=== 3.2 Lowering Strategy
+
+During AST-to-IR lowering, `assert ... else` statements desugar directly into standard `if / else` branches—requiring zero new VM bytecode instructions or Truffle node primitives:
+
+[source,bourbon]
+----
+// Surface statement:
+assert (sameToken(expected, actual))
+    else => return null;
+// <downstream statements>
+
+// Desugared IR:
+if (sameToken(expected, actual)) {
+    // <downstream statements with expected: ExpectedToken, actual: ActualToken>
+} else {
+    return null;
+}
+----
+
+---
+
+== 4. Summary Comparison
+
+[cols="2,2,2,3", options="header"]
+|===
+| Feature | Ceylon `assert` | Swift `guard` / Rust `let ... else` | Bourbon `assert ... else =>`
+
+| **Default Invariant Check**
+| `assert (cond);`
+| No (requires `else`)
+| `assert (cond);`
+
+| **Early Return / Loop Exit**
+| No
+| `guard cond else { return }`
+| `assert (cond) else => return;`
+
+| **Typed Algebraic Effect Escape**
+| No
+| Unchecked `throw` / `panic!`
+| `assert (cond) else => Failure.raise(...);`
+
+| **Consumes Multi-Var Type Predicates**
+| No
+| No
+| Yes (narrows correlated product sets)
+|===

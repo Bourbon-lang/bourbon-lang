@@ -1,0 +1,28 @@
+==================
+Character literals
+==================
+// Single character literals
+'a'
+
+// Single character escape sequences
+'\b' '\t' '\n' '\f' '\r' '\e' '\\' '\"' '\'' '\`' '\0'
+
+//
+---
+---
+CHARACTER "'a'"  'a' @ 1
+---
+---
+---
+CHARACTER "'\b'"  '\b' @ 1
+CHARACTER "'\t'"  '\t' @ 6
+CHARACTER "'\n'"  '\n' @ 11
+CHARACTER "'\f'"  '\f' @ 16
+CHARACTER "'\r'"  '\r' @ 21
+CHARACTER "'\e'"  '\e' @ 26
+CHARACTER "'\\'"  '\\' @ 31
+CHARACTER "'\"'"  '"' @ 36
+CHARACTER "'\''"  "'" @ 41
+CHARACTER "'\`'"  "`" @ 46
+CHARACTER "'\0'"  "\0" @ 51
+

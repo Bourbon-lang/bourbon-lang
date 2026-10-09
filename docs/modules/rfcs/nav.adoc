@@ -1,3 +1,6 @@
 .Design RFCs & Ideas
 * xref:capability-based-modules.adoc[Capability-Based Module System]
 * xref:contextual-extensions.adoc[Contextual Extensions & Mixins]
+* xref:typestate-protocols.adoc[Linear Typestate Protocols]
+* xref:type-predicates.adoc[Type Predicates (`ensures`)]
+* xref:assert-guards.adoc[Guarded Assertions (`assert ... else`)]

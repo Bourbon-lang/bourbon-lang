@@ -1,11 +1,13 @@
 package org.bourbon.compiler.testengine.scanner;
 
+import org.bourbon.compiler.Source;
+
 import java.util.List;
 
-import org.bourbon.compiler.Source;
-import org.bourbon.compiler.Token;
-import org.bourbon.compiler.diagnostic.Diagnostic;
-import org.junit.platform.engine.UniqueId;
-
-public record ScannerTestCase(String displayName, Source input, List<Token> expectedTokens, List<Diagnostic> expectedDiagnostics) {
+/// Canner test case metadata.
+///
+/// @param displayName Display name of the scanner test case
+/// @param input Scanner input to be parsed for the test case
+/// @param expectations list of expectations of the test case
+public record ScannerTestCase(String displayName, Source input, List<Expectation> expectations) {
 }

@@ -1,65 +1,5 @@
 package org.bourbon.compiler.testengine.scanner;
 
-import static java.util.Map.entry;
-import static org.bourbon.compiler.TokenType.AMPERSAND;
-import static org.bourbon.compiler.TokenType.AMPERSAND_AMPERSAND;
-import static org.bourbon.compiler.TokenType.AMPERSAND_AMPERSAND_EQUAL;
-import static org.bourbon.compiler.TokenType.AMPERSAND_EQUAL;
-import static org.bourbon.compiler.TokenType.BACKTICK;
-import static org.bourbon.compiler.TokenType.BANG;
-import static org.bourbon.compiler.TokenType.BANG_EQUAL;
-import static org.bourbon.compiler.TokenType.BANG_EQUAL_EQUAL;
-import static org.bourbon.compiler.TokenType.CARET;
-import static org.bourbon.compiler.TokenType.COLON;
-import static org.bourbon.compiler.TokenType.COMMA;
-import static org.bourbon.compiler.TokenType.DOT;
-import static org.bourbon.compiler.TokenType.DOT_DOT;
-import static org.bourbon.compiler.TokenType.EOF;
-import static org.bourbon.compiler.TokenType.EQUAL;
-import static org.bourbon.compiler.TokenType.EQUAL_EQUAL;
-import static org.bourbon.compiler.TokenType.ERROR;
-import static org.bourbon.compiler.TokenType.FAT_ARROW;
-import static org.bourbon.compiler.TokenType.GREATER;
-import static org.bourbon.compiler.TokenType.GREATER_EQUAL;
-import static org.bourbon.compiler.TokenType.LEFT_BRACE;
-import static org.bourbon.compiler.TokenType.LEFT_BRACKET;
-import static org.bourbon.compiler.TokenType.LEFT_PAREN;
-import static org.bourbon.compiler.TokenType.LESS;
-import static org.bourbon.compiler.TokenType.LESS_EQUAL;
-import static org.bourbon.compiler.TokenType.LESS_EQUAL_GREATER;
-import static org.bourbon.compiler.TokenType.MINUS;
-import static org.bourbon.compiler.TokenType.MINUS_EQUAL;
-import static org.bourbon.compiler.TokenType.MINUS_MINUS;
-import static org.bourbon.compiler.TokenType.PERCENT;
-import static org.bourbon.compiler.TokenType.PERCENT_EQUAL;
-import static org.bourbon.compiler.TokenType.PIPE;
-import static org.bourbon.compiler.TokenType.PIPE_EQUAL;
-import static org.bourbon.compiler.TokenType.PIPE_PIPE;
-import static org.bourbon.compiler.TokenType.PIPE_PIPE_EQUAL;
-import static org.bourbon.compiler.TokenType.PLUS;
-import static org.bourbon.compiler.TokenType.PLUS_EQUAL;
-import static org.bourbon.compiler.TokenType.PLUS_PLUS;
-import static org.bourbon.compiler.TokenType.QUESTION;
-import static org.bourbon.compiler.TokenType.QUESTION_DOT;
-import static org.bourbon.compiler.TokenType.RIGHT_BRACE;
-import static org.bourbon.compiler.TokenType.RIGHT_BRACKET;
-import static org.bourbon.compiler.TokenType.RIGHT_PAREN;
-import static org.bourbon.compiler.TokenType.SEMICOLON;
-import static org.bourbon.compiler.TokenType.SLASH;
-import static org.bourbon.compiler.TokenType.SLASH_EQUAL;
-import static org.bourbon.compiler.TokenType.STAR;
-import static org.bourbon.compiler.TokenType.STAR_DOT;
-import static org.bourbon.compiler.TokenType.STAR_EQUAL;
-import static org.bourbon.compiler.TokenType.STAR_STAR;
-import static org.bourbon.compiler.TokenType.THIN_ARROW;
-import static org.bourbon.compiler.TokenType.TILDE;
-import static org.bourbon.compiler.TokenType.TILDE_EQUAL;
-import static org.bourbon.compiler.TokenType.TRIPLE_DOT;
-import static org.bourbon.compiler.TokenType.TRIPLE_EQUAL;
-
-import java.util.List;
-import java.util.Map;
-
 import org.bourbon.compiler.Label;
 import org.bourbon.compiler.Source;
 import org.bourbon.compiler.Token;
@@ -70,6 +10,12 @@ import org.bourbon.compiler.testengine.TestCaseError;
 import org.bourbon.compiler.testengine.TestInitiationErrors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.TestInstantiationException;
+
+import java.util.List;
+import java.util.Map;
+
+import static java.util.Map.entry;
+import static org.bourbon.compiler.TokenType.*;
 
 public class TestCaseTokenParser {
 
@@ -149,11 +95,12 @@ public class TestCaseTokenParser {
         this.Report = new TokenDiagnosticReporter(source);
     }
 
-    public static @Nullable Token parse(Source source, int lineNumber, int lineOffset) {
+    public static Expectation.@Nullable ExpectedToken parse(Source source, int lineNumber, int lineOffset) {
         return new TestCaseTokenParser(source, lineNumber, lineOffset).parseToken();
     }
 
-    private @Nullable Token parseToken() {
+    private Expectation.@Nullable ExpectedToken parseToken() {
+        int tokenStart = source.start();
         var type = conumeTokenType();
         if (type == null) {
             return null;
@@ -194,7 +141,9 @@ public class TestCaseTokenParser {
             throw Report.expectedSpanRangeStart();
         }
 
-        return new Token(type, lexeme, literal, lineNumber, columnNumber, startOffset, length);
+        var token = new Token(type, lexeme, literal, lineNumber, columnNumber, startOffset, length);
+        var span = source.spanAt(tokenStart, source.current() - tokenStart);
+        return new Expectation.ExpectedToken(token, span);
     }
 
     private void consumeClosingBracket() {
@@ -249,7 +198,7 @@ public class TestCaseTokenParser {
         return parseLiteral(type, lexeme);
     }
 
-    private Object parseLiteral(TokenType type, String lexeme) {
+    private @Nullable Object parseLiteral(TokenType type, String lexeme) {
         return switch (type) {
             case STRING -> lexeme;
             case NUMBER -> NumberLiteral.parse(lexeme);
@@ -282,7 +231,7 @@ public class TestCaseTokenParser {
         return lexeme;
     }
 
-    private TokenType conumeTokenType() {
+    private @Nullable TokenType conumeTokenType() {
         char c = skipWhitespace();
         if (isAtEnd()) {
             source.tokenStart();

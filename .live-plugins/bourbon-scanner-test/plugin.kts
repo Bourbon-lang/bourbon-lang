@@ -1,6 +1,11 @@
 // depends-on-plugin LivePlugin
 
 import com.intellij.codeInsight.intention.IntentionManager
+import com.intellij.execution.ExecutionListener
+import com.intellij.execution.ExecutionManager
+import com.intellij.execution.process.ProcessHandler
+import com.intellij.execution.runners.ExecutionEnvironment
+import com.intellij.util.messages.Topic
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
@@ -15,6 +20,9 @@ import com.intellij.openapi.editor.event.DocumentEvent
 import com.intellij.openapi.editor.event.DocumentListener
 import com.intellij.openapi.editor.event.EditorFactoryEvent
 import com.intellij.openapi.editor.event.EditorFactoryListener
+import com.intellij.openapi.editor.event.VisibleAreaEvent
+import com.intellij.openapi.editor.event.VisibleAreaListener
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.TextEditor
 import com.intellij.openapi.fileTypes.FileTypeManager
@@ -70,6 +78,11 @@ fun init() {
     val documentListener = object : DocumentListener {
         override fun documentChanged(event: DocumentEvent) {
             val document = event.document
+            val vFile = FileDocumentManager.getInstance().getFile(document)
+            if (vFile != null && isBourbonTestFile(vFile)) {
+                clearTestFailuresForFile(vFile.path)
+                setTestStateForFile(vFile.path, TestRunState.NOT_RUN)
+            }
             val editors = FileEditorManager.getInstance(currentProject).allEditors
             for (fileEditor in editors) {
                 val textEditor = fileEditor as? TextEditor ?: continue
@@ -92,7 +105,105 @@ fun init() {
         }
     }, pluginDisposable)
 
-    // 6. QuickFix Intentions (Alt + Enter)
+    // 6. Visible Area / Scroll Listener (updates sticky header when source line scrolls in/out of view)
+    editorFactory.eventMulticaster.addVisibleAreaListener(object : VisibleAreaListener {
+        override fun visibleAreaChanged(event: VisibleAreaEvent) {
+            val editor = event.editor
+            if (editor.project == currentProject && isBourbonTestFile(FileDocumentManager.getInstance().getFile(editor.document))) {
+                updateStickyHeaderVisibility(editor)
+            }
+        }
+    }, pluginDisposable)
+
+    // 7. Bazel Test Execution Listener (Option B: highlight test failure spans with orange wave underlines)
+    try {
+        val listenerClass = Class.forName("com.intellij.execution.testframework.sm.runner.SMTRunnerEventsListener")
+        val topicField = listenerClass.getField("TEST_STATUS")
+        @Suppress("UNCHECKED_CAST")
+        val topic = topicField.get(null) as Topic<Any>
+
+        val proxy = java.lang.reflect.Proxy.newProxyInstance(
+            listenerClass.classLoader,
+            arrayOf(listenerClass)
+        ) { _, method, args ->
+            when (method.name) {
+                "onTestStarted" -> {
+                    val test = args?.getOrNull(0) ?: return@newProxyInstance null
+                    val loc = parseTestLocation(test)
+                    if (loc != null) {
+                        clearTestFailuresForFile(loc.first)
+                        setTestStateForFile(loc.first, TestRunState.RUNNING)
+                    }
+                }
+                "onTestFailed" -> {
+                    val test = args?.getOrNull(0) ?: return@newProxyInstance null
+                    val loc = parseTestLocation(test)
+                    if (loc != null) {
+                        val errMsg = try {
+                            test.javaClass.getMethod("getErrorMessage").invoke(test) as? String
+                        } catch (_: Throwable) { null }
+                        val name = try {
+                            test.javaClass.getMethod("getName").invoke(test) as? String
+                        } catch (_: Throwable) { null }
+                        val msg = errMsg ?: name ?: "Test assertion failed"
+                        recordTestFailure(loc.first, loc.second, msg)
+                        setTestStateForFile(loc.first, TestRunState.FAILED)
+                    }
+                }
+                "onTestingFinished" -> {
+                    ApplicationManager.getApplication().invokeLater {
+                        val openEditors = FileEditorManager.getInstance(currentProject).allEditors
+                        for (fileEditor in openEditors) {
+                            val textEditor = fileEditor as? TextEditor ?: continue
+                            val vFile = FileDocumentManager.getInstance().getFile(textEditor.editor.document)
+                            if (vFile != null && isBourbonTestFile(vFile)) {
+                                val state = getTestStateForFile(vFile.path)
+                                if (state != TestRunState.FAILED) {
+                                    setTestStateForFile(vFile.path, TestRunState.PASSED)
+                                }
+                                renderBourbonTest(textEditor.editor)
+                                renderTestFailures(textEditor.editor)
+                            }
+                        }
+                    }
+                }
+                "equals" -> false
+                "hashCode" -> 0
+                "toString" -> "BourbonSMTRunnerEventsListenerProxy"
+                else -> null
+            }
+        }
+
+        val busConnection = currentProject.messageBus.connect(pluginDisposable)
+        busConnection.subscribe(topic, proxy)
+    } catch (_: Throwable) {
+    }
+
+    // ExecutionListener fallback: update file pass/fail state when Bazel process terminates
+    val execBusConnection = currentProject.messageBus.connect(pluginDisposable)
+    execBusConnection.subscribe(ExecutionManager.EXECUTION_TOPIC, object : ExecutionListener {
+        override fun processTerminated(executorId: String, env: ExecutionEnvironment, handler: ProcessHandler, exitCode: Int) {
+            ApplicationManager.getApplication().invokeLater {
+                val openEditors = FileEditorManager.getInstance(currentProject).allEditors
+                for (fileEditor in openEditors) {
+                    val textEditor = fileEditor as? TextEditor ?: continue
+                    val vFile = FileDocumentManager.getInstance().getFile(textEditor.editor.document)
+                    if (vFile != null && isBourbonTestFile(vFile)) {
+                        val state = getTestStateForFile(vFile.path)
+                        if (exitCode == 0 && state != TestRunState.FAILED) {
+                            setTestStateForFile(vFile.path, TestRunState.PASSED)
+                        } else if (exitCode != 0 && state != TestRunState.FAILED) {
+                            setTestStateForFile(vFile.path, TestRunState.FAILED)
+                        }
+                        renderBourbonTest(textEditor.editor)
+                        renderTestFailures(textEditor.editor)
+                    }
+                }
+            }
+        }
+    })
+
+    // 8. QuickFix Intentions (Alt + Enter)
     val completeTokenAction = BourbonTokenIntentionAction()
     val generateAllTokensAction = BourbonGenerateAllTokensIntentionAction()
     val intentionManager = IntentionManager.getInstance()
@@ -103,7 +214,7 @@ fun init() {
         intentionManager.unregisterIntention(generateAllTokensAction)
     }
 
-    // 7. Autocomplete Action (Ctrl + Space)
+    // 9. Autocomplete Action (Ctrl + Space)
     val actionManager = ActionManager.getInstance()
     val origCompletionAction = actionManager.getAction(IdeActions.ACTION_CODE_COMPLETION)
     if (origCompletionAction != null) {
@@ -133,11 +244,16 @@ fun init() {
         }
     }
 
-    // 8. Cleanup sticky headers on plugin unload
+    // 10. Cleanup sticky headers and failure markers on plugin unload
     Disposer.register(pluginDisposable) {
         for (ed in editorFactory.allEditors) {
             hideStickySourceHeader(ed)
+            val markupModel = ed.markupModel
+            markupModel.allHighlighters.filter { it.getUserData(FAILURE_HIGHLIGHTER_KEY) == true }.forEach {
+                markupModel.removeHighlighter(it)
+            }
         }
+        ACTIVE_TEST_FAILURES.clear()
     }
 
     show("Bourbon Scanner Test Plugin active with Autocomplete, QuickFixes & Sticky Source View!")

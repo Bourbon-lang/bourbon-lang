@@ -64,11 +64,11 @@ public interface TeamcityServiceMessageComponents {
     }
 
     default CharSequence actual(ValueWrapper actual) {
-        return "actual='%s'".formatted(actual.toString());
+        return "actual='%s'".formatted(escape(actual.toString()));
     }
 
     default CharSequence expected(ValueWrapper expected) {
-        return "expected='%s'".formatted(expected.toString());
+        return "expected='%s'".formatted(escape(expected.toString()));
     }
 
     default CharSequence duration(long duration) {

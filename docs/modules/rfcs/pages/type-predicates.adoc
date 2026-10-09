@@ -1,0 +1,524 @@
+= RFC: Set-Theoretic Type Predicates (`ensures`)
+:navtitle: Type Predicates (`ensures`)
+:stem: latexmath
+
+* **Status**: Proposed / Draft
+* **Author**: Bourbon Design Group & Contributors
+* **Date**: 2026-10-17
+
+== Background & Problem Statement
+
+Flow-sensitive type narrowing (smart casting) is a cornerstone of Bourbon's Ceylon heritage.
+Built-in condition operators like `if (is String x)` and `if (exists y)` allow developers to prove concrete runtime types and immediately unlock type-specific operations within the guarded lexical scope without redundant casts.
+
+However, in real-world compilers, domain validators, and protocol handlers, type narrowing rarely occurs as a single isolated `is` check.
+Developers frequently encounter three composition bottlenecks:
+
+1. **Loss of Narrowing Across Reusable Helper Functions**:
+   Extracting a repeated `is` check into a boolean helper function (e.g., `sameToken(expected, actual)` in a scanner test alignment iterator) erases the flow-typing evidence at the call site in languages like Java and Ceylon.
+   The caller is forced to either inline repetitive type-test chains at every call site or perform redundant casts after calling the predicate.
+2. **Entangled Type Checks and Domain Value Invariants**:
+   Practical conditions often combine structural type checks with runtime value invariants:
++
+[source,java]
+----
+// Java pattern matching boilerplate (repeated across immediate match & lookahead):
+if (expected instanceof ExpectedToken e
+        && actual instanceof ActualToken a
+        && e.token().type() == a.token().type()) {
+    if (e.startOffset() == a.startOffset() || e.token().lexeme().equals(a.token().lexeme())) {
+        return new CompareToken(e, a);
+    }
+} else if (expected instanceof ExpectedDiagnostic e
+        && actual instanceof ActualDiagnostic a
+        && diagnosticCodeEquals(e, a)) {
+    if (e.startOffset() == a.startOffset() || Objects.equals(e.diagnostic().message(), a.diagnostic().message())) {
+        return new CompareDiagnostic(e, a);
+    }
+}
+----
+3. **Cross-Variable Relational Blindness**:
+   When comparing two variables of union or sealed types (`Expectation` and `Actual`, or `Shape a` and `Shape b` where `Shape => Circle | Rect`), mainstream flow-typing engines track each variable in complete isolation.
+   Proving that two variables belong to corresponding variants requires an latexmath:[N \times N] matrix of pattern-matching branches or unsafe casts.
+
+=== Limitations of Existing Approaches (TypeScript & Java)
+
+* **TypeScript Type Guards (`x is T`)**:
+  ** **Single-Parameter Restriction**: A TypeScript predicate can only refine a single parameter, making cross-variable relational narrowing (`sameToken(expected, actual)`) impossible without allocating wrapper tuples.
+  ** **Double Specification Boilerplate**: Developers must write the type relationship twice—once in the return signature (`x is T`) and again in the runtime function body (`typeof x === ...`).
+  ** **Unsound Negative (`else`) Narrowing**: TypeScript treats every `x is T` function as a bidirectional set equivalence (latexmath:[\iff]).
+     If a predicate returns `false` because a runtime value check failed (rather than the type check failing), TypeScript unsoundly subtracts `T` from the variable's type in the `else` branch.
+* **Java Pattern Matching (`instanceof` & `switch`)**:
+  ** Strictly syntactic and local to a single `if` or `switch` header; cannot be abstracted into reusable helper functions.
+
+== Proposed Design
+
+We propose **Set-Theoretic Type Predicates** for Bourbon: a declarative, mathematically rigorous extension to Bourbon's flow-sensitive type checker that enables reusable `Boolean` type predicate functions and cross-variable relational narrowing under set algebra.
+
+This proposal centers on a single declarative contract clause—**`ensures`**—on `Boolean` predicate functions:
+
+1. **Zero-Duplication Declarative `ensures` Clauses (`Boolean ... ensures ...`)**:
+   Type refinements inside `ensures` are written directly as `TypeExpr Identifier` (matching parameter syntax without redundant `is` keywords) and are **automatically evaluated by the compiler at runtime** prior to entering the function body.
+2. **Bodyless Pure Type Predicates (`Boolean ... ensures ...;`)**:
+   When a predicate tests only type membership, the `ensures` clause *is* the entire declaration—no function body is required, and the compiler synthesizes the runtime boolean check automatically.
+3. **Pre-Narrowed Value Refinement Bodies (`Boolean ... ensures ... => ...`)**:
+   When a predicate also checks runtime value properties (like `e.token.type == a.token.type`), adding a body (`=>` or `{ ... }`) evaluates that body *only after* the `ensures` type guard succeeds, with all refined parameters already narrowed inside the body.
+4. **Sound-by-Construction `else` Branch Algebra**:
+   Bodyless `ensures` declarations are guaranteed to be pure set equivalences (latexmath:[\iff]), unlocking relative complement subtraction (latexmath:[T \setminus P]) in `else` branches.
+   `ensures` declarations with a value-filtering body are automatically treated as one-way implications (latexmath:[\implies]), narrowing the `then` branch while preserving soundness in the `else` branch.
+5. **Virtual Tuple Product Narrowing**:
+   Cross-variable relational typing modeled via set intersection over Cartesian product types (latexmath:[A \times B]), eliminating the need for existential type variables.
+
+[TIP]
+====
+**Linear Assertions at Call Sites:**
+Any `Boolean ... ensures` type predicate can also be used inside `assert (...)` statements (including xref:assert-guards.adoc[Guarded Assertions (`assert ... else =>`)]) to narrow variables across linear control flow without needing separate `void` assertion functions.
+====
+
+---
+
+== 1. Syntax & Execution Semantics of `ensures`
+
+Type refinement contracts attach to `Boolean` function headers using the `ensures` clause.
+Inside an `ensures` clause, each atomic type binding is written `TypeExpr Identifier`—mirroring standard parameter syntax without requiring a redundant `is` keyword:
+
+[source,ebnf]
+----
+FunctionDeclaration  ::= Modifiers ReturnType Identifier [ TypeParameters ] ParameterList
+                         HeaderClause*
+                         ( ";" | FunctionBody )
+
+HeaderClause         ::= PerformsClause
+                       | GivenClause
+                       | EnsuresClause
+
+EnsuresClause        ::= "ensures" TypeLogicExpr
+
+TypeLogicExpr        ::= TypeBinding
+                       | TypeLogicExpr "&&" TypeLogicExpr
+                       | TypeLogicExpr "||" TypeLogicExpr
+                       | "!" TypeLogicExpr
+                       | "(" TypeLogicExpr ")"
+
+TypeBinding          ::= TypeExpr Identifier
+----
+
+=== 1.1 Clause Ordering & Cardinality Rules (`performs` -> `given` -> `ensures`)
+
+In aligned Compiler-as-LSP fashion, the context-free grammar accepts `HeaderClause*` in any order so that the parser always constructs a complete AST for IDE completion and hover even when clauses are reordered or duplicated.
+
+==== Clause Cardinality & Return-Type Rules (Validated in Early Semantic Analysis)
+
+[cols="1,1,3", options="header"]
+|===
+| Clause | Cardinality | Validation Rule
+
+| **`performs`**
+| `0..1`
+| At most one per function declaration. Multiple effects are combined using union (`\|`) or intersection (`&`).
+
+| **`given`**
+| `0..N`
+| At most one `given` clause per generic type parameter declared in `<...>`.
+
+| **`ensures`**
+| `0..1`
+| Valid on `Boolean`-returning functions; at most one per function declaration. Multiple type refinements are combined using `&&` or `\|\|`. Concrete bodyless functions (`;`) are permitted *only* when an `ensures` clause is present on a `Boolean` function.
+|===
+
+==== Canonical Style Order (`performs` -> `given` -> `ensures`)
+
+As a matter of canonical Bourbon code style, header clauses should be ordered **`performs` -> `given` -> `ensures`**:
+
+1. **`performs`** declares the operational effect signature of the function call itself.
+2. **`given`** constrains the generic type and effect parameters introduced in `<...>` and referenced in `performs` or `ensures`.
+3. **`ensures`** specifies the postcondition upon returning `true` and—when followed by a value-refinement body (`=>` or `{ ... }`)—places the pre-narrowed parameter bindings directly adjacent to the body that consumes them:
++
+[source,bourbon]
+----
+shared Boolean matchesExpected<Sub, E>(Expectation e, Actual a)
+    performs E
+    given Sub satisfies ExpectedToken
+    given E satisfies Logger
+    ensures Sub e && ActualToken a
+    => e.token.type == a.token.type;
+----
+
+=== 1.2 Mode 1: Bodyless Pure Type Predicates (`ensures ...;`)
+
+When a `Boolean` predicate only tests set/type membership, no function body is written.
+The `ensures` clause serves simultaneously as the **static flow-typing contract** and the **synthesized runtime implementation**:
+
+[source,bourbon]
+----
+// Single-parameter pure type predicates:
+shared Boolean isString(Anything val)
+    ensures String val;
+
+shared Boolean isNonEmpty<Element>([Element*] stream)
+    ensures [Element+] stream;
+
+// Multi-parameter correlated pure type predicate:
+shared Boolean sameShapeKind(Shape a, Shape b)
+    ensures (Circle a && Circle b) || (Rect a && Rect b);
+----
+
+Because there is no arbitrary user code in a bodyless `ensures` declaration, the compiler knows **by construction** that the function returns `true` *if and only if* (latexmath:[\iff]) the type condition holds.
+
+=== 1.3 Mode 2: Pre-Narrowed Value Refinements (`ensures ... => ...`)
+
+When a reusable `Boolean` predicate must verify both a type relationship and a domain value invariant (such as matching token types or diagnostic codes across a test alignment iterator), the developer attaches a function body (`=>` or `{ ... }`) after the `ensures` clause:
+
+[source,bourbon]
+----
+Boolean sameToken(Expectation e, Actual a)
+    ensures ExpectedToken e && ActualToken a
+    => e.token.type == a.token.type;
+
+Boolean sameDiagnostic(Expectation e, Actual a)
+    ensures ExpectedDiagnostic e && ActualDiagnostic a
+    => diagnosticCodeEquals(e, a);
+----
+
+Notice three ergonomic breakthroughs in this model:
+
+1. **No Repeated Type Tests**: The developer never writes `is ExpectedToken e && is ActualToken a` inside the body.
+   The `ensures` clause itself performs the runtime type check.
+2. **Parameters Are Pre-Narrowed in the Body**: The compiler evaluates the `ensures` guard first; if it fails, the function immediately short-circuits and returns `false`.
+   Inside `=> e.token.type == a.token.type`, `e` is **already narrowed** to `ExpectedToken` and `a` is **already narrowed** to `ActualToken`.
+3. **Reusable Across Multiple Call Sites**: Whether called in immediate alignment checks or inside lookahead scanning loops, the caller gets full static type narrowing of both arguments without repeating the `instanceof` boilerplate:
++
+[source,bourbon]
+----
+if (sameToken(expected, actual)) {
+    // `expected` is ExpectedToken; `actual` is ActualToken
+    if (expected.startOffset == actual.startOffset || expected.token.lexeme == actual.token.lexeme) {
+        return CompareToken(expected, actual);
+    }
+} else if (sameDiagnostic(expected, actual)) {
+    // `expected` is ExpectedDiagnostic; `actual` is ActualDiagnostic
+    if (expected.startOffset == actual.startOffset || expected.diagnostic.message == actual.diagnostic.message) {
+        return CompareDiagnostic(expected, actual);
+    }
+}
+----
+
+---
+
+== 2. Sound Positive vs. Negative Branch Algebra
+
+A well-known soundness hole in TypeScript's `x is T` design is that it conflates **pure set membership tests** with **value-filtered refinements**.
+Bourbon resolves this automatically without requiring separate keywords (`iff` vs. `implies`) by inspecting whether a `Boolean` `ensures` predicate is bodyless or value-filtered.
+
+[cols="1,1,2,2", options="header"]
+|===
+| Declaration Form | Logical Semantics | `then` Branch Narrowing | `else` Branch Narrowing
+
+| **Bodyless (`ensures P;`)**
+| Exact Set Equivalence (latexmath:[\text{res} \iff P])
+| Set Intersection: latexmath:[T \ \& \ P]
+| Relative Complement: latexmath:[T \setminus P]
+
+| **With Body (`ensures P => V`)**
+| One-Way Implication (latexmath:[\text{res} \implies P])
+| Set Intersection: latexmath:[T \ \& \ P]
+| Unchanged: latexmath:[T] (Preserves soundness)
+|===
+
+=== 2.1 Exact Set Guards (`ensures P;`): Complement Subtraction in `else`
+
+Because a bodyless `ensures P;` declaration has no value filter, it partitions the input type set latexmath:[T] into two exact, disjoint subsets:
+
+* **Positive (`then`) branch**: latexmath:[T_{\text{then}} = T \ \& \ P]
+* **Negative (`else`) branch**: latexmath:[T_{\text{else}} = T \setminus P = T \ \& \ \sim P]
+
+[source,bourbon]
+----
+shared Boolean isString(Anything val)
+    ensures String val;
+
+shared void process(String | Integer | Null item) {
+    if (isString(item)) {
+        // Positive branch: (String | Integer | Null) & String  ≡  String
+        print(item.uppercased);
+    } else {
+        // Negative branch: (String | Integer | Null) \ String  ≡  Integer | Null
+        if (exists item) {
+            // (Integer | Null) \ Null  ≡  Integer
+            print(item + 10);
+        }
+    }
+}
+----
+
+=== 2.2 Value-Filtered Predicates (`ensures P => V`): Preserving Soundness in `else`
+
+When a predicate includes a body `V(x)` (such as `e.token.type == a.token.type`), returning `false` means latexmath:[\neg(x \in P \land V(x)) \equiv (x \notin P) \lor \neg V(x)].
+Because latexmath:[x] may still inhabit latexmath:[P] while failing the value check latexmath:[V(x)], subtracting latexmath:[P] in the `else` branch would be unsound.
+
+Therefore, for any `ensures P` function with a body:
+
+* **Positive (`then`) branch**: latexmath:[T_{\text{then}} = T \ \& \ P]
+* **Negative (`else`) branch**: latexmath:[T_{\text{else}} = T]
+
+=== 2.3 Boolean Algebra Composition at Call Sites
+
+Because `ensures` contracts map directly to set expressions, boolean combinations of predicate calls at call sites compose algebraically via De Morgan's laws:
+
+[cols="2,2,2,2", options="header"]
+|===
+| Call-Site Condition | `then` Branch Type | `else` Branch Type (Bodyless `ensures`) | `else` Branch Type (With Body)
+
+| `pA(x) && pB(x)`
+| latexmath:[T \ \& \ A \ \& \ B]
+| latexmath:[T \setminus (A \ \& \ B)]
+| latexmath:[T]
+
+| `pA(x) \|\| pB(x)`
+| latexmath:[T \ \& \ (A \ \mid \ B)]
+| latexmath:[(T \setminus A) \setminus B]
+| latexmath:[T]
+
+| `!pA(x)` (Bodyless `ensures`)
+| latexmath:[T \setminus A]
+| latexmath:[T \ \& \ A]
+| —
+
+| `!pA(x)` (With Body)
+| latexmath:[T] (cannot narrow)
+| latexmath:[T \ \& \ A]
+| latexmath:[T \ \& \ A]
+|===
+
+---
+
+== 3. Cross-Variable Relational Typing via Virtual Tuple Products
+
+A major limitation of nominal flow typing is the inability to correlate the types of two or more variables (e.g., proving that `a` and `b` are of the *same* variant of a union type without knowing *which* variant yet).
+
+Some type systems attempt to solve this by introducing existential quantification (`exists Sub satisfies Base`), which requires complex Skolemization and synthetic type variables during type checking.
+
+Because Bourbon possesses first-class tuple types and distributive set algebra, **cross-variable correlation is modeled directly as a set of tuple products**—requiring zero existential type variables.
+
+=== 3.1 The Distributive Product Law
+
+In Bourbon's set-theoretic type algebra, Cartesian products (tuples) distribute over unions:
+
+[latexmath]
+++++
+(A \mid B) \times (C \mid D) \equiv [A, C] \ \mid \ [A, D] \ \mid \ [B, C] \ \mid \ [B, D]
+++++
+
+When two variables `a: Circle | Rect` and `b: Circle | Rect` are in scope, their joint unrefined state space is the full latexmath:[2 \times 2] product:
+
+[latexmath]
+++++
+\Gamma(a, b) = [\text{Circle}, \text{Circle}] \ \mid \ [\text{Circle}, \text{Rect}] \ \mid \ [\text{Rect}, \text{Circle}] \ \mid \ [\text{Rect}, \text{Rect}]
+++++
+
+=== 3.2 Narrowing to the Diagonal Product Set
+
+A bodyless multi-parameter predicate constrains `(a, b)` to the **homogeneous diagonal** of the union in a single declarative line:
+
+[source,bourbon]
+----
+alias Shape => Circle | Rect;
+
+shared Boolean sameShapeKind(Shape a, Shape b)
+    ensures (Circle a && Circle b) || (Rect a && Rect b);
+----
+
+When `if (sameShapeKind(a, b))` is entered, the compiler intersects the joint state space latexmath:[\Gamma(a, b)] with the contract's disjunctive normal form:
+
+[latexmath]
+++++
+\Gamma_{\text{then}}(a, b) = \big([\text{Shape}, \text{Shape}]\big) \ \& \ \big([\text{Circle}, \text{Circle}] \ \mid \ [\text{Rect}, \text{Rect}]\big) \equiv [\text{Circle}, \text{Circle}] \ \mid \ [\text{Rect}, \text{Rect}]
+++++
+
+And because `sameShapeKind` is bodyless, the `else` branch is narrowed to the **off-diagonal complement** (`[Circle, Rect] | [Rect, Circle]`)!
+
+Furthermore, notice what happens when the developer tests **only one** of the correlated variables inside the `then` block:
+
+[source,bourbon]
+----
+shared void mergeShapes(Shape a, Shape b) {
+    if (sameShapeKind(a, b)) {
+        // Joint environment for (a, b): [Circle, Circle] | [Rect, Rect]
+
+        if (is Circle a) {
+            // The compiler intersects the joint environment with [Circle, Anything]:
+            // ([Circle, Circle] | [Rect, Rect]) & [Circle, Anything]
+            //   ≡ ([Circle, Circle] & [Circle, Anything]) | ([Rect, Rect] & [Circle, Anything])
+            //   ≡ [Circle, Circle] | Nothing
+            //   ≡ [Circle, Circle] !
+            //
+            // Both `a` AND `b` are automatically narrowed to Circle!
+            print(a.radius + b.radius);
+        } else {
+            // Complement in the else branch:
+            // ([Circle, Circle] | [Rect, Rect]) \ [Circle, Anything]
+            //   ≡ [Rect, Rect] !
+            //
+            // Both `a` AND `b` are automatically narrowed to Rect!
+            print(a.width + b.width);
+        }
+    }
+}
+----
+
+=== 3.3 Correlated Disjunctions with Value Filters
+
+When a multi-branch predicate needs per-branch value checks (such as matching either a token pair with equal token types *or* a diagnostic pair with equal codes), it can compose smaller `ensures` predicates using standard `||`:
+
+[source,bourbon]
+----
+Boolean sameToken(Expectation e, Actual a)
+    ensures ExpectedToken e && ActualToken a
+    => e.token.type == a.token.type;
+
+Boolean sameDiagnostic(Expectation e, Actual a)
+    ensures ExpectedDiagnostic e && ActualDiagnostic a
+    => diagnosticCodeEquals(e, a);
+
+shared ScannerAssertion? tryMatch(Expectation expected, Actual actual) {
+    if (sameToken(expected, actual) || sameDiagnostic(expected, actual)) {
+        // By union composition of the two `ensures` contracts,
+        // the joint type of (expected, actual) is narrowed to:
+        // [ExpectedToken, ActualToken] | [ExpectedDiagnostic, ActualDiagnostic]
+
+        if (expected.startOffset == actual.startOffset) {
+            if (is ExpectedToken expected) {
+                // `actual` is AUTOMATICALLY narrowed to ActualToken via product projection!
+                return CompareToken(expected, actual);
+            } else {
+                // `expected` is ExpectedDiagnostic AND `actual` is ActualDiagnostic!
+                return CompareDiagnostic(expected, actual);
+            }
+        }
+    }
+    return null;
+}
+----
+
+By tracking correlated variables as virtual tuple sets in the flow environment, the developer never needs to manually allocate a temporary `value pair = [expected, actual]` or index into `pair[0]` and `pair[1]`, while still getting full algebraic exhaustiveness.
+
+---
+
+== 4. Compiler Architecture & Lowering Strategy
+
+=== 4.1 Front-End Desugaring of `ensures` Functions
+
+During semantic analysis and IR lowering, the compiler desugars `Boolean ... ensures` declarations directly into standard conditional expressions:
+
+1. **Bodyless `Boolean ... ensures` Lowering**:
++
+[source,bourbon]
+----
+// Surface syntax:
+shared Boolean sameShapeKind(Shape a, Shape b)
+    ensures (Circle a && Circle b) || (Rect a && Rect b);
+
+// Desugared implementation:
+shared Boolean sameShapeKind(Shape a, Shape b) =>
+    (is Circle a && is Circle b) || (is Rect a && is Rect b);
+----
+
+2. **Pre-Narrowed Body `Boolean ... ensures` Lowering**:
++
+[source,bourbon]
+----
+// Surface syntax:
+Boolean sameToken(Expectation e, Actual a)
+    ensures ExpectedToken e && ActualToken a
+    => e.token.type == a.token.type;
+
+// Desugared implementation:
+Boolean sameToken(Expectation e, Actual a) =>
+    if (is ExpectedToken e && is ActualToken a)
+    then e.token.type == a.token.type
+    else false;
+----
+
+=== 4.2 Disjunctive Normal Form (DNF) in the Flow Typing Context
+
+To support both single-variable narrowing and cross-variable relational narrowing without exponential blowup, the compiler's flow-typing environment latexmath:[\Gamma] partitions local bindings into **independent equivalence classes** (correlation clusters):
+
+1. **Unrelated Variables (Singleton Clusters)**:
+   By default, each local variable latexmath:[x] occupies its own independent slot latexmath:[\Gamma(x) = T_x].
+   Single-variable predicates (`isString(x)`) update latexmath:[\Gamma(x)] in latexmath:[O(1)] time via standard set intersection latexmath:[\Gamma(x) \gets \Gamma(x) \ \& \ P].
+2. **Correlated Variable Clusters (Product DNF)**:
+   When a multi-variable contract (such as `sameShapeKind(a, b)`) relates variables latexmath:[x_1, \dots, x_k], the flow environment merges their slots into a correlated tuple cluster:
++
+[latexmath]
+++++
+\Gamma(x_1, \dots, x_k) = \bigcup_{i=1}^{m} \left( T_{i,1} \times T_{i,2} \times \dots \times T_{i,k} \right)
+++++
+3. **Projection & Conditional Updates**:
+   * **Reading a variable's type (`typeof(x_j)`)**: The compiler projects the latexmath:[j]-th component across all active product clauses: latexmath:[\bigcup_{i=1}^{m} T_{i,j}].
+   * **Narrowing a single variable (`is Sub x_j`)**: The compiler intersects latexmath:[T_{i,j} \gets T_{i,j} \ \& \ \text{Sub}] for each clause latexmath:[i].
+     Any clause where latexmath:[T_{i,j} \ \& \ \text{Sub} \equiv \text{Nothing}] (empty set) is pruned entirely from the union.
+   * **Automatic Cross-Variable Narrowing**: When impossible clauses are pruned, projecting any *other* variable latexmath:[x_r] (latexmath:[r \neq j]) in the cluster automatically yields only the types from the surviving clauses.
+
+=== 4.3 Reassignment & Aliasing Rules
+
+Just like standard Ceylon flow typing:
+
+* Type predicates can only narrow **immutable (`val` / default) local bindings and parameters**, or `variable` bindings that are not captured by closures and until their next reassignment.
+* If a variable latexmath:[x_j] inside a correlated cluster is reassigned (latexmath:[x_j = \text{newValue}]), latexmath:[x_j] is detached from the cluster and reset to its declared type, while the remaining variables in the cluster retain their current projected types.
+
+---
+
+== 5. Design Alternatives Rejected: `void ... ensures` Assertion Functions
+
+During design exploration, we considered allowing `ensures` on `void` functions (similar to TypeScript's `asserts x is T`) to define standalone `void` assertion procedures:
+
+[source,bourbon]
+----
+// Rejected alternative: overloading `ensures` onto `void` functions
+shared void ensureUser(Anything entity)
+    performs Failure<ValidationError>
+    ensures User entity {
+    if (!is User entity) {
+        Failure.raise(ValidationError("Entity is not a valid User"));
+    }
+}
+----
+
+This alternative was rejected in favor of keeping `ensures` exclusively on `Boolean` predicate functions (and using xref:assert-guards.adoc[`assert (pred(x)) else => ...`] for linear statement assertions) for three reasons:
+
+1. **No Hidden Semantic Shift on Return Type**:
+   On a `Boolean` function, `ensures P` is an *active compiler-synthesized guard* that executes before the body and pre-narrows the parameters inside the body.
+   On a `void` function, `ensures P` cannot return `false` and concrete `void` functions cannot be bodyless without inventing hidden exceptions; thus `ensures P` would silently become a *passive postcondition* where parameters are not pre-narrowed inside the body.
+2. **Write the Predicate Once, Use Everywhere**:
+   With `Boolean ... ensures`, a single helper function (`sameToken(e, a)` or `isActiveUser(x)`) works in `if (...)`, `while (...)`, boolean expressions (`&&`, `||`, `!`), *and* linear assertions (`assert (sameToken(e, a))`).
+3. **Explicit Control-Flow & Effect Transparency**:
+   Separating boolean predicate definition (`Boolean ... ensures`) from call-site assertion handling (xref:assert-guards.adoc[`assert ... else =>`]) keeps non-local exits and performed effects completely visible at the call site.
+
+---
+
+== 6. Summary of Benefits
+
+[cols="2,2,2,3", options="header"]
+|===
+| Capability | Java | TypeScript | Bourbon
+
+| **Reusable Type Predicates**
+| None (loses narrowing)
+| Single-parameter (`x is T`)
+| Multi-parameter declarative **`Boolean ... ensures`**
+
+| **Declaration Conciseness**
+| N/A
+| Repeats check in signature and body
+| Zero duplication (bodyless `ensures P;` or pre-narrowed `ensures P => V`)
+
+| **Sound `else` Branch Narrowing**
+| Partial (`switch` only)
+| Unsound on value guards
+| Sound by construction (Bodyless `ensures` subtracts latexmath:[T \setminus P]; with body preserves latexmath:[T])
+
+| **Multi-Variable Correlation**
+| Manual latexmath:[N \times N] branches
+| Requires tuple allocation
+| Native via Virtual Tuple Product sets
+|===

@@ -11,10 +11,7 @@ import org.junit.platform.engine.DiscoverySelectorIdentifier;
 import org.junit.platform.engine.EngineDiscoveryRequest;
 import org.junit.platform.engine.TestDescriptor;
 import org.junit.platform.engine.UniqueId;
-import org.junit.platform.engine.discovery.ClasspathResourceSelector;
-import org.junit.platform.engine.discovery.ClasspathRootSelector;
-import org.junit.platform.engine.discovery.DirectorySelector;
-import org.junit.platform.engine.discovery.UniqueIdSelector;
+import org.junit.platform.engine.discovery.*;
 import org.junit.platform.engine.support.descriptor.ClasspathResourceSource;
 import org.junit.platform.engine.support.descriptor.FilePosition;
 import org.junit.platform.engine.support.descriptor.FileSource;
@@ -48,6 +45,22 @@ public final class ScannerTestDiscovery implements PhasedTestDiscovery {
                     .flatMap(selector -> testDescriptorById(selector).stream())
                     .forEach(phaseDescriptor::addChild);
 
+            return phaseDescriptor;
+        }
+
+        var fileSelectors = discoveryRequest.getSelectorsByType(FileSelector.class);
+        if (!fileSelectors.isEmpty()) {
+            logger.debug(() -> "Found resource selectors: " + fileSelectors.stream()
+                    .flatMap(resourceSelector -> resourceSelector.toIdentifier().stream())
+                    .map(DiscoverySelectorIdentifier::toString)
+                    .collect(joining(", ", "[", "]")));
+
+            fileSelectors.stream()
+                    .map(FileSelector::getPath)
+                    .filter(Files::isRegularFile)
+                    .filter(this::isScannerResource)
+                    .map(path -> createDescriptorForFile(phaseId, path.toFile()))
+                    .forEach(phaseDescriptor::addChild);
             return phaseDescriptor;
         }
 

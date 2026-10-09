@@ -6,6 +6,7 @@ import com.intellij.openapi.editor.markup.HighlighterTargetArea
 import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.util.TextRange
+import com.intellij.ui.JBColor
 import java.awt.Color
 import java.awt.Font
 
@@ -52,6 +53,7 @@ fun renderBourbonTest(editor: Editor) {
     var lastDiagCol = 1
     var lastDiagLength = 1
     val activeDiagDocLines = mutableListOf<Int>()
+    val sectionStartLines = mutableListOf<Int>()
 
     for (lineIdx in lines.indices) {
         val line = lines[lineIdx]
@@ -98,6 +100,9 @@ fun renderBourbonTest(editor: Editor) {
             inExpectations = true
             currentSourceLineNum++ // Each '---' increments 1-based source line
             activeDiagDocLines.clear()
+            if (lineIdx == 0 || !lines[lineIdx - 1].matches(Regex("^-{3,}\\s*$"))) {
+                sectionStartLines.add(lineIdx)
+            }
 
             val attr = TextAttributes(sepColor, null, null, EffectType.LINE_UNDERSCORE, Font.BOLD)
             val h = markupModel.addRangeHighlighter(
@@ -331,15 +336,25 @@ fun renderBourbonTest(editor: Editor) {
                     val leadingSpaces = betweenText.indexOf(trimmed)
                     val relStart = betweenGroup.range.first + leadingSpaces
 
-                    // Extract first token (handling quotes if any)
+                    // Extract first token (handling quotes and escape sequences)
                     val (firstToken, rest) = when {
-                        trimmed.startsWith("\"") -> {
-                            val closing = trimmed.indexOf('"', 1)
-                            if (closing != -1) trimmed.substring(0, closing + 1) to trimmed.substring(closing + 1)
-                            else trimmed to ""
-                        }
-                        trimmed.startsWith("'") -> {
-                            val closing = trimmed.indexOf('\'', 1)
+                        trimmed.startsWith("\"") || trimmed.startsWith("'") -> {
+                            val quote = trimmed[0]
+                            var closing = -1
+                            var escaped = false
+                            var i = 1
+                            while (i < trimmed.length) {
+                                val c = trimmed[i]
+                                if (escaped) {
+                                    escaped = false
+                                } else if (c == '\\') {
+                                    escaped = true
+                                } else if (c == quote) {
+                                    closing = i
+                                    break
+                                }
+                                i++
+                            }
                             if (closing != -1) trimmed.substring(0, closing + 1) to trimmed.substring(closing + 1)
                             else trimmed to ""
                         }
@@ -350,7 +365,13 @@ fun renderBourbonTest(editor: Editor) {
                     }
 
                     if (spanLength == -1) {
-                        spanLength = firstToken.length
+                        spanLength = when {
+                            firstToken.length >= 2 && (
+                                (firstToken.startsWith("\"") && firstToken.endsWith("\"")) ||
+                                (firstToken.startsWith("'") && firstToken.endsWith("'"))
+                            ) -> firstToken.substring(1, firstToken.length - 1).length
+                            else -> firstToken.length
+                        }
                     }
 
                     // Highlight lexeme
@@ -437,18 +458,82 @@ fun renderBourbonTest(editor: Editor) {
         }
     }
 
-    // Attach Test Run Gutter Icon at file header
+    // Attach Test Run Gutter Icons (line 0, line 1 / title, and each section separator '---')
     val vFile = FileDocumentManager.getInstance().getFile(document)
     val curProj = editor.project
     if (vFile != null && curProj != null && document.lineCount > 0) {
-        val runLine = if (parsed.headerEndLine >= 2 && document.lineCount > 1) 1 else 0
         val testTitle = (parsed.title ?: vFile.nameWithoutExtension).toString()
-        val runHighlighter = markupModel.addLineHighlighter(runLine, HighlighterLayer.ADDITIONAL_SYNTAX, null)
-        runHighlighter.gutterIconRenderer = BourbonTestRunGutterRenderer(curProj, vFile, testTitle)
-        runHighlighter.putUserData(SYNTAX_HIGHLIGHTER_KEY, true)
+        val runLines = mutableSetOf<Int>()
+
+        // Line 0 (top line of the file)
+        runLines.add(0)
+
+        // Line 1 (title line if present in header)
+        if (parsed.headerEndLine >= 2 && document.lineCount > 1) {
+            runLines.add(1)
+        }
+
+        // Section separators (---)
+        for (secLine in sectionStartLines) {
+            if (secLine < document.lineCount) {
+                runLines.add(secLine)
+            }
+        }
+
+        for (lineNum in runLines) {
+            val runHighlighter = markupModel.addLineHighlighter(lineNum, HighlighterLayer.ADDITIONAL_SYNTAX, null)
+            runHighlighter.gutterIconRenderer = BourbonTestRunGutterRenderer(curProj, vFile, testTitle, lineNum)
+            runHighlighter.putUserData(SYNTAX_HIGHLIGHTER_KEY, true)
+        }
     }
 
     editor.putUserData(PARSED_TEST_CASE_KEY, parsed)
+    renderTestFailures(editor)
+}
+
+// --- Test Failure Highlighting (Orange Wave Underline) ---
+fun renderTestFailures(editor: Editor) {
+    val document = editor.document
+    val virtualFile = FileDocumentManager.getInstance().getFile(document) ?: return
+    if (!isBourbonTestFile(virtualFile)) return
+
+    val markupModel = editor.markupModel
+    // Remove previous failure highlighters
+    markupModel.allHighlighters.filter { it.getUserData(FAILURE_HIGHLIGHTER_KEY) == true }.forEach {
+        markupModel.removeHighlighter(it)
+    }
+
+    val failures = ACTIVE_TEST_FAILURES.entries
+        .filter { it.key == virtualFile.path || virtualFile.path.endsWith(it.key) || it.key.endsWith(virtualFile.name) }
+        .flatMap { it.value }
+
+    if (failures.isEmpty()) return
+
+    // JUnit-style orange wave underline
+    val orangeColor = JBColor(Color(235, 130, 0), Color(245, 155, 30))
+    val attr = TextAttributes(null, null, orangeColor, EffectType.WAVE_UNDERSCORE, Font.PLAIN).apply {
+        errorStripeColor = orangeColor
+    }
+
+    for (failure in failures) {
+        val lineIdx = failure.lineNum - 1
+        if (lineIdx in 0 until document.lineCount) {
+            val startOffset = document.getLineStartOffset(lineIdx)
+            val endOffset = document.getLineEndOffset(lineIdx)
+            if (startOffset <= endOffset) {
+                val h = markupModel.addRangeHighlighter(
+                    startOffset,
+                    endOffset,
+                    HighlighterLayer.WARNING + 1,
+                    attr,
+                    HighlighterTargetArea.EXACT_RANGE
+                )
+                h.errorStripeTooltip = failure.message
+                h.gutterIconRenderer = BourbonTestFailureGutterRenderer(failure)
+                h.putUserData(FAILURE_HIGHLIGHTER_KEY, true)
+            }
+        }
+    }
 }
 
 // --- Stretch Goal: Interactive Semantic Span Highlighting & Sticky Header ---
@@ -497,8 +582,7 @@ fun updateSemanticSourceHighlight(editor: Editor) {
             h.putUserData(SEMANTIC_SPAN_HIGHLIGHTER_KEY, true)
         }
 
-        val sourceText = editor.document.getText(TextRange(sourceLineInfo.startOffset, sourceLineInfo.startOffset + sourceLineInfo.length)).toString()
-        showStickySourceHeader(editor, tokenAssertion.sourceLineNum, sourceText, col, spanLength, false, targetStart)
+        updateStickyHeaderVisibility(editor)
         return
     }
 
@@ -530,8 +614,7 @@ fun updateSemanticSourceHighlight(editor: Editor) {
             h.putUserData(SEMANTIC_SPAN_HIGHLIGHTER_KEY, true)
         }
 
-        val sourceText = editor.document.getText(TextRange(sourceLineInfo.startOffset, sourceLineInfo.startOffset + sourceLineInfo.length)).toString()
-        showStickySourceHeader(editor, diagAssertion.sourceLineNum, sourceText, diagAssertion.column, diagAssertion.length, true, targetStart)
+        updateStickyHeaderVisibility(editor)
         return
     }
 

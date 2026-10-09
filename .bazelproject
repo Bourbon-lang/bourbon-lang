@@ -15,3 +15,6 @@ test_sources:
 
 
 try_import .bazelproject.user
+
+build_flags:
+  --config=intellij

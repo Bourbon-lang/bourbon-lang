@@ -85,11 +85,31 @@ fun runBazelTestForFile(project: Project, file: VirtualFile, debug: Boolean = fa
 class BourbonTestRunGutterRenderer(
     private val project: Project,
     private val file: VirtualFile,
-    private val testTitle: String
+    private val testTitle: String,
+    val lineIdx: Int = 0
 ) : GutterIconRenderer() {
-    override fun getIcon(): Icon = AllIcons.RunConfigurations.TestState.Run
+    override fun getIcon(): Icon {
+        val state = getTestStateForFile(file.path)
+        val hasFailures = ACTIVE_TEST_FAILURES.entries
+            .any { it.key == file.path || file.path.endsWith(it.key) || it.key.endsWith(file.name) }
+        return when {
+            hasFailures || state == TestRunState.FAILED -> AllIcons.RunConfigurations.TestState.Yellow2
+            state == TestRunState.PASSED -> AllIcons.RunConfigurations.TestState.Green2
+            else -> AllIcons.RunConfigurations.TestState.Run
+        }
+    }
 
-    override fun getTooltipText(): String? = "Run '$testTitle' with Bazel"
+    override fun getTooltipText(): String {
+        val state = getTestStateForFile(file.path)
+        val failures = ACTIVE_TEST_FAILURES.entries
+            .filter { it.key == file.path || file.path.endsWith(it.key) || it.key.endsWith(file.name) }
+            .flatMap { it.value }
+        return when {
+            failures.isNotEmpty() -> "Tests failed (${failures.size} failure(s)). Click to re-run '$testTitle'."
+            state == TestRunState.PASSED -> "All tests passed. Click to re-run '$testTitle'."
+            else -> "Run '$testTitle' with Bazel"
+        }
+    }
 
     override fun getAlignment(): GutterIconRenderer.Alignment = GutterIconRenderer.Alignment.RIGHT
 
@@ -129,6 +149,71 @@ class BourbonTestRunGutterRenderer(
         return group
     }
 
-    override fun equals(other: Any?): Boolean = (other as? BourbonTestRunGutterRenderer)?.file == file
-    override fun hashCode(): Int = file.hashCode()
+    override fun equals(other: Any?): Boolean =
+        other is BourbonTestRunGutterRenderer && other.file == file && other.lineIdx == lineIdx
+
+    override fun hashCode(): Int = file.hashCode() * 31 + lineIdx
 }
+
+// --- Test Failure Gutter Renderer & Location Parser ---
+class BourbonTestFailureGutterRenderer(
+    val failure: TestFailureInfo
+) : GutterIconRenderer() {
+    override fun getIcon(): Icon = AllIcons.RunConfigurations.TestState.Yellow2
+
+    override fun getTooltipText(): String = failure.message
+
+    override fun getAlignment(): GutterIconRenderer.Alignment = GutterIconRenderer.Alignment.RIGHT
+
+    override fun isNavigateAction(): Boolean = false
+
+    override fun equals(other: Any?): Boolean = (other as? BourbonTestFailureGutterRenderer)?.failure == failure
+    override fun hashCode(): Int = failure.hashCode()
+}
+
+fun parseTestLocation(test: Any): Pair<String, Int>? {
+    val testClass = test.javaClass
+    val url = try { testClass.getMethod("getLocationUrl").invoke(test) as? String } catch (_: Throwable) { null }
+    if (!url.isNullOrBlank()) {
+        val clean = url.removePrefix("file://").removePrefix("file:")
+        val match = Regex("^(.*?):(\\d+)(?::(\\d+))?$").find(clean)
+        if (match != null) {
+            val path = match.groups[1]!!.value
+            val line = match.groups[2]!!.value.toIntOrNull()
+            if (line != null) return path to line
+        }
+    }
+
+    val st = try { testClass.getMethod("getStacktrace").invoke(test) as? String } catch (_: Throwable) { null }
+    if (!st.isNullOrBlank()) {
+        val match = Regex("([A-Za-z0-9_.-]+\\.bourbon\\.txt):(\\d+)").find(st)
+        if (match != null) {
+            val fileName = match.groups[1]!!.value
+            val line = match.groups[2]!!.value.toIntOrNull()
+            if (line != null) return fileName to line
+        }
+    }
+
+    val err = try { testClass.getMethod("getErrorMessage").invoke(test) as? String } catch (_: Throwable) { null }
+    if (!err.isNullOrBlank()) {
+        val match = Regex("([A-Za-z0-9_.-]+\\.bourbon\\.txt):(\\d+)").find(err)
+        if (match != null) {
+            val fileName = match.groups[1]!!.value
+            val line = match.groups[2]!!.value.toIntOrNull()
+            if (line != null) return fileName to line
+        }
+    }
+
+    val name = try { testClass.getMethod("getName").invoke(test) as? String } catch (_: Throwable) { null }
+    if (!name.isNullOrBlank()) {
+        val match = Regex("([A-Za-z0-9_.-]+\\.bourbon\\.txt):(\\d+)").find(name)
+        if (match != null) {
+            val fileName = match.groups[1]!!.value
+            val line = match.groups[2]!!.value.toIntOrNull()
+            if (line != null) return fileName to line
+        }
+    }
+
+    return null
+}
+

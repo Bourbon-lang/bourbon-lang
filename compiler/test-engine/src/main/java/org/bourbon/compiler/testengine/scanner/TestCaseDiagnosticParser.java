@@ -1,17 +1,8 @@
 package org.bourbon.compiler.testengine.scanner;
 
-import static java.util.stream.Collectors.joining;
-
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Locale;
-import java.util.function.Supplier;
-
 import org.bourbon.compiler.Label;
 import org.bourbon.compiler.Source;
 import org.bourbon.compiler.SourceSpan;
-import org.bourbon.compiler.testengine.scanner.ScannerTestCaseParser.SourceLineIndex;
 import org.bourbon.compiler.SourceSpan.SourceName;
 import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.diagnostic.Diagnostic;
@@ -19,10 +10,19 @@ import org.bourbon.compiler.diagnostic.Diagnostic.Severity;
 import org.bourbon.compiler.diagnostic.code.Catalog;
 import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.testengine.TestCaseError;
+import org.bourbon.compiler.testengine.scanner.ScannerTestCaseParser.SourceLineIndex;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.TestInstantiationException;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Supplier;
+
+import static java.util.stream.Collectors.joining;
 
 public class TestCaseDiagnosticParser {
 
@@ -38,7 +38,7 @@ public class TestCaseDiagnosticParser {
         this.sourceLineIndex = sourceLineIndex;
     }
 
-    public static Diagnostic parse(Source source, int lineNumber, SourceLineIndex sourceLineIndex) {
+    public static Expectation.ExpectedDiagnostic parse(Source source, int lineNumber, SourceLineIndex sourceLineIndex) {
         return new TestCaseDiagnosticParser(source, lineNumber, sourceLineIndex).parseDiagnostic();
     }
 
@@ -51,7 +51,8 @@ public class TestCaseDiagnosticParser {
         return false;
     }
 
-    private Diagnostic parseDiagnostic() {
+    private Expectation.ExpectedDiagnostic parseDiagnostic() {
+        var startAt = source.start();
         var severity = consumeSeverity();
         var code = consumeCode();
         var message = consumeMessage();
@@ -96,7 +97,10 @@ public class TestCaseDiagnosticParser {
         }
 
         if (labels.isEmpty()) throw Report.expectLabels();
-        return new Diagnostic(code, severity, message, labels);
+        var diagnostic = new Diagnostic(code, severity, message, labels);
+
+        var span = source.spanAt(startAt, source.current() - startAt);
+        return Expectation.of(diagnostic).at(span);
     }
 
     private int consumeInteger() {

@@ -7,3 +7,6 @@ build --tool_java_language_version=25
 build --tool_java_runtime_version=local_jdk
 build --action_env=PATH
 build --action_env=JAVA_HOME
+
+common:intellij --enable_bzlmod
+test:intellij --test_output=streamed

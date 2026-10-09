@@ -1,0 +1,438 @@
+= RFC: Linear Typestate Protocols
+:navtitle: Linear Typestate Protocols
+
+* **Status**: Proposed / Draft
+* **Author**: Bourbon Design Group & Contributors
+* **Date**: 2026-10-13
+
+== Background & Problem Statement
+
+Enterprise applications and system services frequently manage domain entities and resources with strict sequential lifecycles:
+
+* **Financial and business aggregates**: e.g., `Draft` -> `Authorized` -> `Captured` or `Refunded`.
+* **Resource handles**: database transactions, network sockets, file descriptors, and hardware connections that require leak-free acquisition, mutation, and orderly teardown.
+* **Safe builder patterns**: assembling complex, mutable data structures in-place before freezing them into immutable domain snapshots.
+* **Multi-stage protocols**: authentication handshakes, cryptographic sessions, and streaming pipelines where operations are only legal in specific protocol phases.
+
+In mainstream industrial languages like Java, TypeScript, and Go, these invariants are verified almost exclusively via defensive runtime assertions (`if (state != EXPECTED) throw IllegalStateException(...)`).
+This leads to runtime bugs that escape to production, missed edge cases across branches, and extensive defensive boilerplate.
+
+=== Limitations of Existing Approaches
+
+Existing type-system solutions to this challenge carry substantial ergonomic trade-offs:
+
+1. **Explicit Capability Threading (Monadic / Linear Passing)**:
++
+Under standard linear logic, invoking an operation consumes the resource token, requiring functions to return and thread fresh tokens:
++
+[source,bourbon]
+----
+// The capability threading problem:
+val [bal, tx1] = tx0.queryBalance(account);
+val tx2 = tx1.debit(account, amount);
+tx2.commit();
+----
++
+This is tedious, unnatural for developers accustomed to sequential method dispatch, and clutters codebases with disposable variable bindings.
+
+2. **Full Lifetime and Borrow Checking (Rust)**:
++
+Tracking ownership, mutable borrows (`&mut`), and explicit lifetime parameters (`'a`) guarantees safety at compile time, but introduces steep cognitive overhead and leaks lifetime annotations across signatures, data structures, and intermediate compiler representations.
+
+3. **Runtime State Enums & Dynamic Guards**:
++
+Deferring protocol validation to runtime runs counter to Bourbon's philosophy of type-directed verification, exhaustiveness checking, and predictable compilation.
+
+== Proposed Design
+
+We propose introducing **Linear Typestate Protocols** to Bourbon: a compile-time verification mechanism that guarantees valid state progressions and resource cleanup with zero runtime overhead.
+
+By leveraging **flow typing over the local typing context**, the compiler treats sequential operations as an implicit lens pipeline over the ambient lexical environment.
+Developers write natural, sequential code against stateful protocols, while the compiler statically guarantees that transitions cannot be bypassed, executed out of order, or abandoned without reaching a valid terminal state.
+
+The proposal introduces three core annotations:
+
+* `consumes` (Parameter modifier)
+* `transition` (Method modifier)
+* `terminal` (Method modifier)
+
+---
+
+== 1. Core Language Annotations
+
+These annotations are provided by the language standard library (`bourbon.lang`):
+
+[cols="1,1,3", options="header"]
+|===
+| Annotation | Target | Semantic Meaning
+
+| `consumes`
+| Parameter
+| Indicates ownership transfer of the argument from caller to callee. Upon passing, the caller forfeits access to the reference. The callee assumes linear responsibility to advance or terminate the entity along all execution branches.
+
+| `transition`
+| Method
+| Indicates that the method destructively consumes `this` and transitions the receiver to the declared return type. Triggers an inline type substitution in the caller's lexical typing environment.
+
+| `terminal`
+| Method
+| Marks the final step or teardown of a protocol. Destructively consumes `this` and evicts the binding from the caller's active typing environment.
+|===
+
+=== Mathematical Formulation (Flow Typing)
+
+When a method marked `transition` is invoked on an identifier `x`, the compiler performs an in-place type substitution on the typing environment $\Gamma$:
+
+[latexmath]
+++++
+\frac{\Gamma \vdash x : T_{\text{current}} \quad T_{\text{current}}.\text{method}(\dots) : T_{\text{next}}}{\Gamma[x \mapsto T_{\text{current}}] \implies \Gamma[x \mapsto T_{\text{next}}]}
+++++
+
+If the method is marked `terminal`, the variable binding is evicted:
+
+[latexmath]
+++++
+\Gamma[x \mapsto T_{\text{current}}] \implies \Gamma \setminus \{x\}
+++++
+
+---
+
+== 2. Protocol Declaration & Anatomy
+
+A Bourbon **Protocol** is modeled as a family of discrete state interfaces, unified under an exhaustive union type alias.
+Each interface declares only the operations permitted in that specific phase of the lifecycle.
+
+[source,bourbon]
+----
+// 1. Unified Protocol Type Alias
+alias CardProtocol => RequestedCard | ProvisionedCard | ActivatedCard | TerminatedCard;
+
+// 2. Initial State
+interface RequestedCard {
+    shared formal TrackingId id;
+
+    // Transition: consumes RequestedCard -> yields ProvisionedCard
+    shared formal transition ProvisionedCard provision(PAN pan);
+
+    // Terminal: consumes RequestedCard -> concludes protocol
+    shared formal terminal TerminatedCard reject(Reason reason);
+}
+
+// 3. Intermediate Provisioned State
+interface ProvisionedCard {
+    shared formal TrackingId id;
+    shared formal PAN pan;
+
+    // Transition: consumes ProvisionedCard -> yields ActivatedCard
+    shared formal transition ActivatedCard activate(EncryptedPin pin);
+
+    // Terminal: consumes ProvisionedCard -> concludes protocol
+    shared formal terminal TerminatedCard reportLost();
+}
+
+// 4. Active Operational State
+interface ActivatedCard {
+    shared formal TrackingId id;
+    shared formal PAN pan;
+
+    shared formal AuthorizationResult authorize(Money amount);
+
+    // Terminal: consumes ActivatedCard -> concludes protocol
+    shared formal terminal TerminatedCard freeze();
+}
+
+// 5. Terminal State (No further transitions)
+interface TerminatedCard {
+    shared formal TrackingId id;
+    shared formal Reason reason;
+}
+----
+
+---
+
+== 3. Call-Site Ergonomics & Flow Typing
+
+Developers interact with protocols through straightforward sequential method calls.
+The compiler updates the type of the identifier in place:
+
+[source,bourbon]
+----
+void onboard(consumes RequestedCard card, PAN pan, EncryptedPin pin) {
+    // 1. 'card' has static type 'RequestedCard'
+    print("Processing card application: ``card.id``");
+
+    // 2. Inline transition: compiler updates 'card' to 'ProvisionedCard'
+    card.provision(pan);
+    // At this point, card.provision(...) is no longer callable.
+    // Only methods on ProvisionedCard (e.g. activate, reportLost) are accessible.
+
+    // 3. Inline transition: compiler updates 'card' to 'ActivatedCard'
+    card.activate(pin);
+
+    // 4. Terminal resolution: compiler consumes 'card' completely
+    card.freeze();
+
+    // 5. COMPILE ERROR: Use of consumed identifier 'card'
+    // print(card.id);
+}
+----
+
+Because transitions operate as inline context updates, developers avoid artificial renaming (`card1`, `card2`, `card3`) while retaining full compile-time static type safety at every statement.
+
+---
+
+== 4. Use Cases & Architectural Patterns
+
+Protocols turn runtime conventions and defensive checks into compile-time invariants across varied domain and systems problems.
+
+=== 4.1 Mutable Builders to Immutable Snapshots
+
+In traditional OOP languages, builders either incur defensive memory copies upon publication or risk subtle bugs if modified after building.
+Protocols provide zero-copy, in-place builder performance with absolute immutability guarantees:
+
+[source,bourbon]
+----
+interface HttpRequestBuilder {
+    shared formal transition HttpRequestBuilder setHeader(String name, String value);
+    shared formal transition HttpRequestBuilder setBody(ByteBuffer body);
+
+    // Terminal: consumes the builder and yields the immutable request
+    shared formal terminal HttpRequest build(Uri uri);
+}
+
+void sendRequest(HttpClient client, consumes HttpRequestBuilder builder, Uri uri) {
+    builder.setHeader("Accept", "application/json");
+    builder.setHeader("User-Agent", "Bourbon/1.0");
+
+    val request = builder.build(uri);
+    // 'builder' is consumed and dead. It is impossible to mutate or re-build.
+    client.dispatch(request);
+}
+----
+
+=== 4.2 Leak-Free Resource Lifecycle & Transactions
+
+Protocols cleanly model transactions and system handles without manual token passing or complex nested blocks:
+
+[source,bourbon]
+----
+interface Transaction {
+    shared formal Balance queryBalance(Account acc);
+    shared formal transition Transaction debit(Account acc, Money amount);
+    shared formal transition Transaction credit(Account acc, Money amount);
+
+    shared formal terminal Void commit();
+    shared formal terminal Void rollback();
+}
+
+void transfer(consumes Transaction tx, Account from, Account to, Money amount) {
+    val balance = tx.queryBalance(from);
+    if (balance >= amount) {
+        tx.debit(from, amount);
+        tx.credit(to, amount);
+        tx.commit();
+    } else {
+        tx.rollback();
+    }
+    // Both paths terminate 'tx'. Abandoning 'tx' without commit or rollback is a compile error.
+}
+----
+
+=== 4.3 Streaming & Pipeline Assembly Stages
+
+Multi-phase pipelines require strict ordering: configuring sources, tuning batching parameters, starting execution, and draining to a sink:
+
+[source,bourbon]
+----
+alias StreamProtocol => UnconfiguredStream | ConfiguredStream | ActiveStream;
+
+interface UnconfiguredStream {
+    shared formal transition ConfiguredStream fromSource(Source src);
+}
+
+interface ConfiguredStream {
+    shared formal transition ConfiguredStream withBatchSize(Integer size);
+    shared formal transition ActiveStream start();
+}
+
+interface ActiveStream {
+    shared formal terminal Metrics drainTo(Sink sink);
+}
+----
+
+Developers cannot accidentally reconfigure batch size on an already-running stream, nor can they start an unconfigured stream.
+
+=== 4.4 Cryptographic Handshakes & Auth Protocols
+
+Multi-step token exchanges (e.g., TLS, OAuth2, mutual authentication):
+
+[source,bourbon]
+----
+alias OAuthProtocol => ClientHello | AwaitingToken | AuthenticatedSession;
+
+interface ClientHello {
+    shared formal transition AwaitingToken sendChallenge(Challenge c);
+}
+
+interface AwaitingToken {
+    shared formal transition AuthenticatedSession exchangeToken(AuthCode code);
+    shared formal terminal Void abort();
+}
+
+interface AuthenticatedSession {
+    shared formal Response callApi(Request req);
+    shared formal terminal Void logout();
+}
+----
+
+An unauthenticated client reference does not possess the `callApi` method on its type interface.
+Security vulnerabilities where API calls are made against partially authenticated sessions are rejected at compile time.
+
+=== 4.5 Safe Thread Ownership Handoffs
+
+Passing entities across worker threads or actor mailboxes without shared-memory concurrency races:
+
+[source,bourbon]
+----
+interface MessageQueue {
+    // Consuming payload transfers exclusive ownership across the thread boundary
+    shared formal Void send(consumes TaskPayload payload);
+}
+
+void worker(MessageQueue queue, consumes TaskPayload payload) {
+    payload.prepare();
+    queue.send(payload);
+
+    // COMPILE ERROR: 'payload' was consumed by queue.send and cannot be read or mutated here.
+    // print(payload.status);
+}
+----
+
+=== 4.6 Use-Case Comparison Matrix
+
+[cols="2,2,3,3", options="header"]
+|===
+| Domain Pattern | Common Failure Mode | Traditional Defensive Pattern | Bourbon Protocol Guarantee
+
+| **Resource Management**
+| Double-free, leaks, use-after-close
+| Nested `try-finally`, defensive nulling
+| Linear consumption enforces single close along all paths
+
+| **Mutable Builders**
+| Post-build mutation, torn reads
+| Defensive copies, staged interfaces
+| `build()` consumes builder; zero copies, zero post-build mutation
+
+| **Entity Lifecycles**
+| Invalid state jumps, out-of-order execution
+| Runtime `status` checks, giant `switch` tables
+| Interface transitions prevent invalid method calls at compile time
+
+| **Pipelines & Streams**
+| Reconfiguration while running
+| Runtime flags (`if (!isRunning) ...`)
+| Active state interface excludes configuration methods
+
+| **Auth Handshakes**
+| Invoking endpoints before authenticating
+| Pre-flight middleware checks, null token checks
+| Authenticated operations only exist on the authenticated state type
+
+| **Concurrency Handoff**
+| Data races on shared mutable state
+| Defensive deep copies, locking primitives
+| Ownership transfer via `consumes` invalidates sender's handle
+|===
+
+---
+
+== 5. Compiler & Implementation Strategy
+
+=== 5.1 Front-End Desugaring (SSA Lowering)
+
+Protocols do not require new core primitives or IR bytecode extensions.
+The compiler front-end desugars inline transitions into Single Static Assignment (SSA) form during semantic analysis:
+
+[source,bourbon]
+----
+// Developer surface code:
+void onboard(consumes RequestedCard card, PAN pan, EncryptedPin pin) {
+    print(card.id);
+    card.provision(pan);
+    card.activate(pin);
+    card.freeze();
+}
+
+// Desugared SSA intermediate representation:
+void onboard(RequestedCard card$0, PAN pan, EncryptedPin pin) {
+    print(card$0.id);
+    val card$1 = card$0.provision(pan); // card$0 is marked dead/consumed
+    val card$2 = card$1.activate(pin);   // card$1 is marked dead/consumed
+    val card$3 = card$2.freeze();        // card$2 is marked dead/consumed
+}
+----
+
+Any subsequent reference to an earlier SSA version (e.g., `card$0`) in the source AST triggers an immediate compile-time diagnostic.
+
+=== 5.2 Control-Flow & Branch Exhaustiveness
+
+Across branching statements (`if/else`, `switch`, `match`), the compiler verifies linear obligations:
+
+1. **Uniform State Convergence**: If a protocol remains active across branches, all branches must converge to the same state type:
++
+[source,bourbon]
+----
+if (condition) {
+    card.provision(pan); // card: ProvisionedCard
+} else {
+    // COMPILE ERROR: 'card' has type RequestedCard, but the alternate branch produced ProvisionedCard
+}
+----
+
+2. **Uniform Terminal Resolution**: If one branch resolves the protocol via a `terminal` method, all other branches must also terminate the protocol or unify under an explicit result:
++
+[source,bourbon]
+----
+if (approved) {
+    card.provision(pan);
+    card.activate(pin);
+    card.freeze(); // Terminated
+} else {
+    card.reject(reason); // Terminated
+}
+// OK: 'card' is cleanly terminated along all paths.
+----
+
+=== 5.3 Runtime & GraalVM / Truffle Performance
+
+* **Zero Runtime Overhead**: Protocols involve no reflection, dynamic proxies, or synthetic wrapper allocations.
+* **Partial Evaluation & Escape Analysis**: Because transitions desugar into direct method invocations returning new or mutated instances, GraalVM partial evaluation (PE) easily escape-analyzes intermediate states.
+In high-throughput scenarios, state transitions collapse directly to register-level operations without heap allocations.
+
+---
+
+== 6. Alternatives & Prior Art
+
+[cols="1,2,2", options="header"]
+|===
+| Approach | Strengths | Trade-Offs / Drawbacks
+
+| **Rust Lifetimes & Borrow Checking**
+| General-purpose memory safety, fine-grained aliasing control
+| High cognitive overhead, complex lifetime parameters (`'a`), steep learning curve for enterprise software.
+
+| **Explicit Capability Passing**
+| Simple type theory, works in standard functional languages
+| Cumbersome ergonomics, variable pollution (`[res, s1] = s0.step()`), error-prone naming.
+
+| **Session Types (Academic Research)**
+| Expressive protocol verification across distributed channels
+| Highly complex type machinery, poor integration with standard object-oriented nominal dispatch.
+
+| **Runtime State Machines & Guards**
+| Simple to write, familiar to Java/TypeScript developers
+| Fails at runtime instead of compile time; heavy boilerplate and unit test burden.
+|===
+
+Bourbon Protocols strike an optimal balance: they deliver compile-time safety and exhaustiveness for stateful lifecycles using lightweight, opt-in annotations, without imposing lifetime annotations or sacrificing familiar sequential programming ergonomics.

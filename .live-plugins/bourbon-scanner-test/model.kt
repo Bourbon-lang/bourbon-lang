@@ -30,6 +30,51 @@ val SYNTAX_HIGHLIGHTER_KEY = Key.create<Boolean>("BOURBON_SYNTAX_HIGHLIGHTER")
 val SEMANTIC_SPAN_HIGHLIGHTER_KEY = Key.create<Boolean>("BOURBON_SEMANTIC_SPAN_HIGHLIGHTER")
 val STICKY_PANEL_KEY = Key.create<StickySourceHeaderPanel>("BOURBON_STICKY_SOURCE_PANEL")
 val PARSED_TEST_CASE_KEY = Key.create<ParsedTestCase>("BOURBON_PARSED_TEST_CASE")
+val FAILURE_HIGHLIGHTER_KEY = Key.create<Boolean>("BOURBON_FAILURE_HIGHLIGHTER")
+
+// --- Test Failure & Run State Tracking ---
+data class TestFailureInfo(
+    val filePath: String,
+    val lineNum: Int,
+    val message: String
+)
+
+enum class TestRunState {
+    NOT_RUN,
+    RUNNING,
+    PASSED,
+    FAILED
+}
+
+val ACTIVE_TEST_FAILURES = java.util.concurrent.ConcurrentHashMap<String, MutableList<TestFailureInfo>>()
+val FILE_TEST_STATE = java.util.concurrent.ConcurrentHashMap<String, TestRunState>()
+
+fun getTestStateForFile(filePath: String): TestRunState {
+    return FILE_TEST_STATE.entries
+        .firstOrNull { it.key == filePath || filePath.endsWith(it.key) || it.key.endsWith(filePath) }
+        ?.value ?: TestRunState.NOT_RUN
+}
+
+fun setTestStateForFile(filePath: String, state: TestRunState) {
+    FILE_TEST_STATE[filePath] = state
+}
+
+fun clearTestFailuresForFile(filePath: String) {
+    ACTIVE_TEST_FAILURES.keys.filter { it == filePath || filePath.endsWith(it) || it.endsWith(filePath) }.forEach {
+        ACTIVE_TEST_FAILURES.remove(it)
+    }
+    FILE_TEST_STATE.keys.filter { it == filePath || filePath.endsWith(it) || it.endsWith(filePath) }.forEach {
+        FILE_TEST_STATE.remove(it)
+    }
+}
+
+fun recordTestFailure(filePath: String, lineNum: Int, message: String) {
+    val list = ACTIVE_TEST_FAILURES.computeIfAbsent(filePath) { mutableListOf() }
+    if (list.none { it.lineNum == lineNum }) {
+        list.add(TestFailureInfo(filePath, lineNum, message))
+    }
+    setTestStateForFile(filePath, TestRunState.FAILED)
+}
 
 // --- Token Types Catalog ---
 val TOKEN_TYPES = listOf(

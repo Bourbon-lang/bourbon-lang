@@ -1,8 +1,10 @@
 import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.LogicalPosition
 import com.intellij.openapi.editor.ScrollType
 import com.intellij.openapi.editor.colors.EditorColorsManager
 import com.intellij.openapi.editor.colors.EditorFontType
 import com.intellij.openapi.editor.ex.EditorEx
+import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.JBColor
 import com.intellij.util.ui.JBUI
@@ -87,6 +89,14 @@ class StickySourceHeaderPanel(val editor: Editor) : JPanel(BorderLayout()) {
     }
 }
 
+fun isSourceLineScrolledOffScreen(editor: Editor, docLineIdx: Int): Boolean {
+    val visibleArea = editor.scrollingModel.visibleArea
+    if (visibleArea.height <= 0) return false
+    val lineTopY = editor.logicalPositionToXY(LogicalPosition(docLineIdx, 0)).y
+    val lineBottomY = lineTopY + editor.lineHeight
+    return lineBottomY <= visibleArea.y || lineTopY >= (visibleArea.y + visibleArea.height)
+}
+
 fun showStickySourceHeader(
     editor: Editor,
     sourceLineNum: Int,
@@ -114,4 +124,52 @@ fun hideStickySourceHeader(editor: Editor) {
     if (panel != null && editorEx.headerComponent === panel) {
         editorEx.headerComponent = null
     }
+}
+
+fun updateStickyHeaderVisibility(editor: Editor) {
+    val parsed = editor.getUserData(PARSED_TEST_CASE_KEY)
+    if (parsed == null) {
+        hideStickySourceHeader(editor)
+        return
+    }
+    val caretOffset = editor.caretModel.offset
+    val caretLine = editor.document.getLineNumber(caretOffset)
+
+    val tokenAssertion = parsed.tokenAssertions.firstOrNull { it.assertionDocLineIdx == caretLine }
+    if (tokenAssertion != null) {
+        val sourceLineInfo = parsed.sourceLines[tokenAssertion.sourceLineNum]
+        if (sourceLineInfo == null) {
+            hideStickySourceHeader(editor)
+            return
+        }
+        if (isSourceLineScrolledOffScreen(editor, sourceLineInfo.docLineIdx)) {
+            val col = tokenAssertion.column
+            val spanLength = tokenAssertion.spanLength.coerceAtLeast(1)
+            val targetStart = sourceLineInfo.startOffset + (col - 1)
+            val sourceText = editor.document.getText(TextRange(sourceLineInfo.startOffset, sourceLineInfo.startOffset + sourceLineInfo.length)).toString()
+            showStickySourceHeader(editor, tokenAssertion.sourceLineNum, sourceText, col, spanLength, false, targetStart)
+        } else {
+            hideStickySourceHeader(editor)
+        }
+        return
+    }
+
+    val diagAssertion = parsed.diagnosticAssertions.firstOrNull { it.assertionDocLineIdx == caretLine }
+    if (diagAssertion != null) {
+        val sourceLineInfo = parsed.sourceLines[diagAssertion.sourceLineNum]
+        if (sourceLineInfo == null) {
+            hideStickySourceHeader(editor)
+            return
+        }
+        if (isSourceLineScrolledOffScreen(editor, sourceLineInfo.docLineIdx)) {
+            val targetStart = sourceLineInfo.startOffset + (diagAssertion.column - 1)
+            val sourceText = editor.document.getText(TextRange(sourceLineInfo.startOffset, sourceLineInfo.startOffset + sourceLineInfo.length)).toString()
+            showStickySourceHeader(editor, diagAssertion.sourceLineNum, sourceText, diagAssertion.column, diagAssertion.length, true, targetStart)
+        } else {
+            hideStickySourceHeader(editor)
+        }
+        return
+    }
+
+    hideStickySourceHeader(editor)
 }

@@ -1,18 +1,14 @@
 package org.bourbon.compiler.testengine.scanner;
 
-import java.util.ArrayList;
-import java.util.List;
-
-import org.bourbon.compiler.Label;
-import org.bourbon.compiler.LineIndex;
-import org.bourbon.compiler.Source;
-import org.bourbon.compiler.Token;
-import org.bourbon.compiler.TokenType;
+import org.bourbon.compiler.*;
 import org.bourbon.compiler.diagnostic.Diagnostic;
 import org.bourbon.compiler.testengine.TestCaseError;
 import org.bourbon.compiler.testengine.TestInitiationErrors;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.TestInstantiationException;
+
+import java.util.ArrayList;
+import java.util.List;
 
 public class ScannerTestCaseParser {
 
@@ -21,20 +17,14 @@ public class ScannerTestCaseParser {
 
     private final Source source;
 
-    private final List<Token> expectedTokens = new ArrayList<>();
-    private final List<Diagnostic> expectedDiagnostics = new ArrayList<>();
-    private final ScannerParserReporter Report;
+    private final List<Expectation.ExpectedToken> expectedTokens = new ArrayList<>();
+    private final List<Expectation.ExpectedDiagnostic> expectedDiagnostics = new ArrayList<>();
 
-    @Nullable
-    private String displayName = null;
+    private final ScannerParserReporter Report;
 
     public ScannerTestCaseParser(Source source) {
         this.source = source;
         this.Report = new ScannerParserReporter(source);
-    }
-
-    public String getDisplayName() {
-        return displayName != null && !displayName.isBlank() ? displayName : source.name();
     }
 
     @FunctionalInterface
@@ -43,7 +33,7 @@ public class ScannerTestCaseParser {
     }
 
     public ScannerTestCase parseTestCase() {
-        displayName = consumeHeader();
+        var displayName = consumeHeader();
 
         var source = consumeSource();
         var testCaseInput = source.source();
@@ -54,18 +44,51 @@ public class ScannerTestCaseParser {
         }
 
         var namedSource = Source.named(this.source.name()).of(testCaseInput);
-        return new ScannerTestCase(displayName, namedSource, expectedTokens(source), expectedDiagnostics);
+        return new ScannerTestCase(displayName, namedSource, expectations(source));
     }
 
-    private List<Token> expectedTokens(TestCaseSource source) {
-        var lineOffsets = source.lineOffsets();
-        if (expectedTokens.isEmpty() || expectedTokens.getLast().type() != TokenType.EOF) {
+    private List<Expectation> expectations(TestCaseSource source) {
+        // Add EOF token to the end of token list
+        if (expectedTokens.isEmpty()
+                || !expectedTokens.getLast().hasType(TokenType.EOF)) {
+
+            var lineOffsets = source.lineOffsets();
             int lineNumber = lineOffsets.lines();
-            expectedTokens.add(new Token(TokenType.EOF, "", null,
-                    lineNumber, 1, source.source().length(), 0));
+
+            var eof = new Token(TokenType.EOF, "", null, lineNumber, 1, source.source().length(), 0);
+            expectedTokens.add(Expectation.of(eof).at(this.source.spanAt(this.source.length(), 0)));
         }
 
-        return expectedTokens;
+        expectedTokens.sort(Expectation.sourceOrder());
+        expectedDiagnostics.sort(Expectation.sourceOrder());
+
+        return mergeExpectations();
+    }
+
+    private ArrayList<Expectation> mergeExpectations() {
+        var it =  expectedTokens.listIterator();
+        var id = expectedDiagnostics.listIterator();
+
+        var expectations = new ArrayList<Expectation>(expectedTokens.size() + expectedDiagnostics.size());
+        while (it.hasNext() && id.hasNext()) {
+            var token = it.next();
+            var diagnostic = id.next();
+            if (token.startOffset() < diagnostic.startOffset()) {
+                expectations.add(token);
+                id.previous();
+            } else if (diagnostic.startOffset() < token.startOffset()) {
+                expectations.add(diagnostic);
+                it.previous();
+            } else {
+                expectations.add(token);
+                expectations.add(diagnostic);
+            }
+        }
+
+        it.forEachRemaining(expectations::add);
+        id.forEachRemaining(expectations::add);
+
+        return expectations;
     }
 
     private void consumeExpectations(LineIndex lineIndex) {
@@ -92,18 +115,18 @@ public class ScannerTestCaseParser {
             if (TestCaseDiagnosticParser.isDiagnosticStart(source)) {
                 expectedDiagnostics.add(consumeDiagnostic(lineNumber, (_, number) -> lineIndex.lineOffset(number)));
             } else {
-                Token token = consumeToken(lineNumber, lineOffset);
+                var token = consumeToken(lineNumber, lineOffset);
                 if (token != null)
                     expectedTokens.add(token);
             }
         }
     }
 
-    private @Nullable Token consumeToken(int lineNumber, int lineOffset) {
+    private Expectation.@Nullable ExpectedToken consumeToken(int lineNumber, int lineOffset) {
         return TestCaseTokenParser.parse(source, lineNumber, lineOffset);
     }
 
-    private Diagnostic consumeDiagnostic(int lineNumber, SourceLineIndex sourceLineIndex) {
+    private Expectation.ExpectedDiagnostic consumeDiagnostic(int lineNumber, SourceLineIndex sourceLineIndex) {
         return TestCaseDiagnosticParser.parse(source, lineNumber, sourceLineIndex);
     }
 
