@@ -1,0 +1,261 @@
+= Findings & Advisory Pipeline Architecture
+:navtitle: Findings & Advisories
+:toc: left
+:toclevels: 3
+:icons: font
+:sectnums:
+
+The Bourbon compiler decouples internal error detection, pipeline filtering, presentation layout, styling, and I/O through a multi-stage algebraic effect architecture.
+
+To keep compiler phases pure, modular, and portable across backends (JVM, LSP, headless test runners, or future native binaries), we strictly separate **internal compiler facts (`Finding`)** from **user-facing presentation (`Advisory`)**.
+
+---
+
+== Core Philosophy: Findings vs. Advisories
+
+In traditional compilers and tooling, the term _"Diagnostic"_ is heavily overloaded: it refers simultaneously to low-level syntax errors encountered by a scanner, structured metadata emitted to an IDE (like LSP `Diagnostic`), and ANSI-colored character grids printed in a terminal.
+
+Bourbon removes this ambiguity by splitting error processing into two distinct tiers:
+
+[cols="1,2,2", options="header"]
+|===
+| Dimension | Internal Fact: `Finding` | User Presentation: `Advisory`
+
+| **Audience**
+| The compiler pipeline, middleware layers, and test assertion engines.
+| The human software engineer or automated IDE refactoring tools.
+
+| **Content**
+| Raw, factual, machine-readable data: a unique error code, severity, raw message, and annotated source labels.
+| Enriched, empathetic communication: actionable explanations, structured `Suggestion`s (autofixes), and 2D-aligned source gutters.
+
+| **Coupling**
+| Zero knowledge of terminal dimensions, ANSI escape codes, line wrapping, or console colors.
+| Tailored to the presentation media (e.g. `AnsiAdvisoryConsole` for CLI, `AsciiAdvisoryConsole` for deterministic tests, LSP for editors).
+
+| **Mechanism**
+| Emitted via ambient `@Effect Finding.Handler`.
+| Submitted via ambient `@Effect Advisory.Handler`.
+|===
+
+[NOTE]
+====
+This design draws on proven precedents in modern compiler engineering:
+
+* **Elm & Roc**: Treating compiler feedback as empathetic human advice rather than raw parser stack traces.
+* **SARIF (OASIS)**: Separating raw analysis detections (`Result`/`Finding`) from rule taxonomies and actionable fix proposals.
+* **Rust (`rustc_errors`) & Clang**: Strict decoupling of error construction from emitter sinks.
+* **Koka & OCaml 5**: Passing compiler capabilities transparently via algebraic effects rather than threading mutable logger state through parser functions.
+====
+
+---
+
+== The Pipeline Architecture
+
+The lifecycle of an error progresses through five stages:
+
+[source,mermaid]
+----
+flowchart TD
+    subgraph Phases ["1. Compiler Passes"]
+        Scanner["Scanner / Lexer"]
+        Parser["Parser"]
+        Checker["Type & Effect Checker"]
+    end
+
+    Phases -->|"@Effect Finding.Handler<br/>Finding.report(finding)"| Pipeline
+
+    subgraph PipelineBox ["2. Finding Pipeline & Middleware Layers"]
+        Pipeline["FindingPipeline"] -->|"Validates"| ValidatingLayer["FindingLayer.validating()<br/>Catalog check"]
+        ValidatingLayer -->|"Deduplicates / Suppresses"| CustomLayers["FindingLayer.suppressing(...)"]
+    end
+
+    CustomLayers -->|"Forward validated finding"| Consultant
+
+    subgraph Bridge ["3. The Consultant Bridge"]
+        Consultant["Consultant (implements Finding.Handler)<br/>Enriches Finding into Advisory"]
+    end
+
+    Consultant -->|"@Effect Advisory.Handler<br/>Advisory.submit(advisory)"| AdvisoryLayout
+
+    subgraph LayoutEngine ["4. AdvisoryLayout (2D Geometry Engine)"]
+        AdvisoryLayout["AdvisoryLayout<br/>Resolves source lines, computes gutters,<br/>aligns carets and underline spans"]
+    end
+
+    AdvisoryLayout -->|"@Effect AdvisoryConsole.Handler<br/>AdvisoryConsole.println(Part... parts)"| Consoles
+
+    subgraph Consoles ["5. Advisory Consoles (Media Adapters)"]
+        AnsiConsole["AnsiAdvisoryConsole<br/>(CLI & REPL: Colors, NerdFonts)"]
+        AsciiConsole["AsciiAdvisoryConsole<br/>(Deterministic ASCII for Test Runners)"]
+        LspConsole["LspAdvisoryBridge<br/>(JSON-RPC PublishDiagnostics)"]
+    end
+
+    Consoles -->|"@Effect PrintWriter.Handler"| Sinks["Terminal TTY / StringWriter / Network"]
+----
+
+=== 1. Emitting Passes (`Finding`)
+Compiler components (such as `Scanner` or `Parser`) encounter invariant violations, invalid syntax, or type mismatches.
+They do not construct strings or format lines. Instead, they construct an immutable `Finding` record and call `Finding.report(...)`.
+
+=== 2. Onion Middleware (`FindingPipeline` & `FindingLayer`)
+Findings pass through composable middleware layers before reaching presentation handlers.
+Each layer acts as an interceptor in an onion architecture, wrapping downstream handlers with specialized filtering, validation, or transformation capabilities.
+
+The canonical layers and their specific roles in the pipeline include:
+
+* **Validation Layer (`FindingLayer.validating()`)**:
+Enforces catalog integrity by checking every finding's code against the ambient `Catalog`. If an unknown or unregistered code is detected, it immediately rewrites the finding to an internal `CompilerBug` (`INT0000`), preventing rogue error codes from reaching the user or tooling. (See xref:finding-catalog.adoc[Finding Code Catalog & Validation] for complete architectural details).
+* **Transformation Layer (`FindingLayer.transforming(transform)`)**:
+Applies a pure functional rewrite to incoming findings before passing them downstream. It is used to normalize relative source paths, adjust source span offsets during macro expansion, or inject contextual metadata into finding messages.
+* **Teeing Layer (`FindingLayer.teeing(handler)`)**:
+Duplicates the stream of findings to a secondary observer or collection sink while forwarding the original findings unaltered. This is standardly used to capture `actualFindings` lists in test runners or feed telemetry observers.
+* **Suppression & Deduplication Layers (`FindingLayer.suppressing(...)`)**:
+Filters out noise and secondary cascading errors by evaluating incoming findings against a suppression predicate. For example, once an unbalanced multiline comment or missing semicolon is reported, downstream syntax errors in the same block can be silenced until the parser re-synchronizes.
+* **Severity Escalation Layers**:
+Adjusts finding severities in response to compiler flags. For instance, when compiling under `-Werror`, this layer intercepts `Finding.Severity.WARNING` instances and promotes them to fatal `ERROR` findings before they reach consumers.
+
+[NOTE]
+.Why We Need the Validating Layer: Verified & Documented Errors
+====
+The fundamental reason for the `Catalog` to exist is **to make sure all error codes are documented and verified**.
+
+In Bourbon, an error code is a formal developer contract. Every code emitted by the compiler must have corresponding reference documentation (`docs/modules/reference/pages/errors/<CODE>.adoc`), reproducible examples, and remediation guidance available via `bourbon explain <CODE>`.
+
+Without the validating layer, developers could easily invent ad-hoc error codes or forget to register and document new error variants.
+The validating layer enforces this contract right at the pipeline boundary: if any compiler pass reports a code that has not been verified in the `Catalog`, the pipeline instantly transforms it into a loud, deterministic `CompilerBug` (`INT0000`) during test runs.
+====
+
+=== 3. The Consultant Bridge (`Consultant`)
+`Consultant` is a `Finding.Handler` that bridges the two worlds. It inspects the factual `Finding`, determines appropriate remediation suggestions (`Suggestion`), wraps it into an `Advisory`, and submits it to the ambient `Advisory.Handler`.
+
+=== 4. 2D Geometry Engine (`AdvisoryLayout`)
+`AdvisoryLayout` resolves source buffers by `SourceName`, computes line numbers and gutter column widths, matches labels against source lines, and emits structured `Part` tokens (such as `GutterLine`, `SourceCode`, `Caret`, `Underline`, `Message`).
+
+=== 5. Media Adapters (`AdvisoryConsole`)
+Consumes `Part` tokens and renders them to target media without re-parsing geometry:
+
+* **`AnsiAdvisoryConsole`**: Renders rich terminal output with 24-bit RGB colors and Nerd Font icons.
+* **`AsciiAdvisoryConsole`**: Emits plain, predictable ASCII characters (`|`, `^`, `-->`) suitable for diff-based headless test engines.
+* **LSP Bridge**: Converts coordinates to 0-indexed UTF-16 character offsets for editor diagnostics.
+
+---
+
+== Contributor Guide: Practical Recipes
+
+=== 1. Defining a New Error Code
+
+Every finding requires a unique, cataloged code implementing `FindingCode` (e.g. `SYN0001`, `INT0002`).
+
+1. Add your code to the appropriate enum (or create a new domain enum):
++
+[source,java]
+----
+package org.bourbon.compiler.finding.code;
+
+public enum SyntaxErrorCode implements FindingCode {
+    UnexpectedCharacter("SYN0001", "Unexpected character"),
+    UnbalancedMultilineComment("SYN0002", "Unbalanced multi-line comment"),
+    InvalidEscapeSequence("SYN0004", "Invalid character escape sequence");
+
+    private final String id;
+    private final String title;
+
+    SyntaxErrorCode(String id, String title) {
+        this.id = id;
+        this.title = title;
+    }
+
+    @Override public String id() { return id; }
+    @Override public String title() { return title; }
+}
+----
+
+2. Register the enum in the `Catalog`:
++
+[source,java]
+----
+var catalog = Catalog.builder()
+        .add(SyntaxErrorCode.class)
+        .build();
+----
+
+=== 2. Emitting a Finding from a Compiler Pass
+
+When writing a scanner, parser, or type checker, perform the effect by invoking `Finding.report(...)` or helper methods:
+
+[source,java]
+----
+// Emitting a syntax error with a primary label
+Finding.error(
+    SyntaxErrorCode.InvalidEscapeSequence,
+    "Hexadecimal escape must have two digits",
+    List.of(Label.primaryOf(source.currentSpan(), "Incomplete escape"))
+);
+
+// Emitting an internal compiler bug when an unexpected invariant breaks
+Finding.InternalError.unexpectedCompilerError(sourceSpan, "AST node missing type binding");
+----
+
+[TIP]
+====
+Always use `Label.primaryOf(...)` for the main offending source span and `Label.of(...)` for secondary context (e.g. where an unclosed bracket or multiline comment was originally opened).
+====
+
+=== 3. Writing a Custom `FindingLayer`
+
+To intercept, rewrite, or suppress findings in a specific tool or pipeline:
+
+[source,java]
+----
+// Example: Suppress warnings during speculative parsing
+FindingLayer suppressWarnings() {
+    return next -> finding -> {
+        if (finding.severity() != Finding.Severity.WARNING) {
+            next.report(finding);
+        }
+    };
+}
+
+// Composing into a pipeline
+var pipeline = FindingPipeline.of()
+        .layer(FindingLayer.validating())
+        .layer(suppressWarnings())
+        .to(new Consultant());
+----
+
+=== 4. Testing Findings in `.bourbon.txt` Test Files
+
+Bourbon test cases declare expected tokens and findings directly in plain-text `.bourbon.txt` files under `compiler/tests/`:
+
+[source,text]
+----
+======================
+Invalid Character Literal
+======================
+' \xZ '
+---
+error[SYN0004]: Invalid character escape sequence
+  --> 04_character_literals.bourbon.txt:1:3
+    |
+  1 | ' \xZ '
+    |   ^^^ Incomplete escape
+    |
+EOF @7
+----
+
+The test engine's `TestCaseFindingParser`:
+1. Parses the `error[SYN0004]` block into an `ExpectedFinding`.
+2. Runs `Scanner.scanTokens()` inside an effect handler collecting `ActualFinding`s.
+3. Automatically diffs the expected finding against actual findings (validating error code, line/column coordinates, severity, and message).
+
+---
+
+== Checklist for Contributors
+
+Before submitting changes touching the error/finding system:
+
+* [ ] **Catalog Registration**: Is the new error code registered in `Catalog` and accompanied by a unique ID?
+* [ ] **Separation of Concerns**: Does your compiler pass stay free of formatting strings, ANSI escapes, and terminal geometry?
+* [ ] **Error Labels**: Does the finding provide at least one primary `Label` pointing to the exact offending `SourceSpan`?
+* [ ] **Test Coverage**: Is there an accompanying `.bourbon.txt` test case asserting the exact finding code, severity, and label span?
+* [ ] **Hermetic Verification**: Run tests using `bazel --batch test //:test` to ensure all suites pass in-process.

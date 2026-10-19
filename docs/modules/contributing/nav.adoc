@@ -1,5 +1,7 @@
 .Compiler Developer Guide
 * xref:dev-environment.adoc[Development Environment Setup]
 * xref:compiler-pipeline-internals.adoc[Compiler Pipeline Internals]
+* xref:findings-and-advisories.adoc[Findings & Advisory Pipeline]
+* xref:finding-catalog.adoc[Finding Code Catalog]
 * xref:compiler-as-lsp.adoc[Compiler as Language Server (LSP)]
 * xref:documentation-style-guide.adoc[Documentation Style Guide]

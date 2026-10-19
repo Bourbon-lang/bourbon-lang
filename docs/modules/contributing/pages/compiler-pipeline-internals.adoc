@@ -9,7 +9,7 @@ The core objective is to bootstrap the compiler using *GraalVM + Truffle* (in Ja
 
 To remain backend-agnostic and prepare for future incremental compilation speed, the Bourbon compiler adheres to three fundamental design pillars:
 
-[mermaid]
+[source,mermaid]
 ----
 graph TD
     Source[".bourbon Source File"] -->|Lex & Parse| AST["Internal AST / CST (Flat, Immutable)"]
@@ -334,7 +334,7 @@ In alignment with our xref:compiler-as-lsp.adoc[Compiler as Language Server] arc
 The compiler decouples diagnostic emission, presentation layout, styling, and I/O through a multi-stage algebraic effect pipeline.
 Diagnostics are treated as factual compiler events, enriched into user-facing advisories, laid out into 2D character-grid geometry, and styled by target-specific console handlers.
 
-[mermaid]
+[source,mermaid]
 ----
 flowchart TD
     subgraph Phases ["1. Compiler Phases"]

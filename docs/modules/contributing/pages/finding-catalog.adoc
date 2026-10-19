@@ -1,0 +1,163 @@
+= Finding Code Catalog & Validation
+:navtitle: Finding Code Catalog
+:toc: left
+:toclevels: 3
+:icons: font
+:sectnums:
+
+The primary reason the **Catalog** exists is simple and uncompromising:
+[quote]
+*To make sure all error codes are documented and verified.*
+
+In Bourbon, an error code is not just an arbitrary internal enum or debug string. It is a user-facing contract.
+Every code emitted by the compiler represents a formally documented, reproducible situation with an explanation, erroneous code examples, and concrete remediation steps.
+Coupled with the **Validating Layer** in the finding pipeline, the Catalog guarantees that no undocumented, ad-hoc, or unverified error code can ever slip into a release or reach a developer.
+
+---
+
+== Why the Catalog Exists: Documentation & Verification
+
+In large or rapidly evolving compilers, error codes easily decay without a strict, verified registry:
+
+* **The Undocumented Code Problem**: An engineer adds a new syntax check or type error with an ad-hoc code or message, but never writes the corresponding reference documentation. Users encounter mysterious error IDs with zero explanation.
+* **The Collision Problem**: Two developers working in different compiler passes unintentionally assign the exact same identifier (e.g. both claim `SYN0005` or `TYP0012`).
+* **The Orphan Code Problem**: Error codes are renamed or removed in the codebase, leaving obsolete, confusing documentation behind.
+
+The Catalog prevents all of these issues by turning error registration into a verified, compile-time and runtime invariant:
+
+1. **Every Code Must Be Verified**:
+   When the compiler initializes its `Catalog`, the `CatalogBuilder` verifies that all code identifiers are unique, well-formed, and collision-free. Code collisions immediately halt execution.
+2. **Every Code Must Be Documented**:
+   The Catalog serves as the single source of truth for reference documentation (under `docs/modules/reference/pages/errors/<CODE>.adoc`) and the `bourbon explain <CODE>` CLI command.
+3. **No Unverified Code Can Leak**:
+   The pipeline's `FindingLayer.validating()` enforces that every `Finding` emitted by a compiler pass actually exists in the active `Catalog`. If an engineer forgets to register and document a code, the compiler treats the omission as an immediate, loud `CompilerBug` (`INT0000`).
+
+---
+
+== The Catalog Architecture
+
+The Catalog is designed around three pillars:
+
+=== 1. Ambient Effect: `@Effect Catalog.Handler`
+
+Rather than passing a global singleton registry across compiler functions, the Catalog is accessed via the ambient algebraic effect `Catalog.Handler`:
+
+[source,java]
+----
+@Effect
+public final class Catalog {
+
+    @Effect.Handler
+    public interface Handler {
+        Optional<FindingCode> find(String code);
+        boolean contains(String code);
+    }
+
+    public static Optional<FindingCode> find(String code) {
+        return Effects.get(Catalog.Handler.class).find(code);
+    }
+
+    public static boolean contains(FindingCode code) {
+        return Effects.get(Catalog.Handler.class).contains(code.id());
+    }
+}
+----
+
+Because it is an algebraic effect, the active catalog can be tailored to the execution context:
+
+* **Production CLI**: Mounts the complete catalog covering all language domains (`INT`, `SYN`, `TYP`, `EFF`, `MOD`).
+* **Hermetic Unit Tests**: Mounts a minimal or domain-specific catalog.
+* **Compiler Extensions & Plugins**: Mounts extended catalogs registering custom static analysis codes without monkey-patching core compiler state.
+
+=== 2. Collision-Free Registration: `CatalogBuilder`
+
+The catalog is assembled using an immutable builder that strictly rejects code collisions at startup:
+
+[source,java]
+----
+var catalog = Catalog.builder()
+        .add(SyntaxErrorCode.class)
+        .add(InternalErrorCode.class)
+        .add(SemanticErrorCode.class)
+        .build();
+----
+
+If two enums share the same identifier (e.g., two variants claim `SYN0001`), `CatalogBuilder` immediately throws:
+[source,text]
+----
+IllegalStateException: Finding code collision detected: 'SYN0001' is shared by SyntaxErrorCode.UnexpectedCharacter and CustomErrorCode.OtherError
+----
+
+=== 3. Defense at the Pipeline Boundary: `FindingLayer.validating()`
+
+Compiler passes (such as `Scanner` or `Parser`) stay fast and simple—they emit findings directly using their domain enums without consulting the catalog on every token.
+
+The **Validating Layer** in `FindingPipeline` acts as the gatekeeper. It intercepts every reported finding and verifies its code against the active `Catalog`:
+
+[source,java]
+----
+static FindingLayer validating() {
+    return transforming(finding -> {
+        if (!Catalog.contains(finding.code())) {
+            var severity = finding.severity().name().toLowerCase(Locale.ROOT);
+            var code = finding.code().id();
+            return new Finding(
+                    InternalErrorCode.CompilerBug,
+                    Finding.Severity.ERROR,
+                    "Compiler Bug: Unregistered finding code %s[%s]. Original message: %s"
+                            .formatted(severity, code, finding.message()),
+                    finding.labels());
+        }
+        return finding;
+    });
+}
+----
+
+If a pass author creates an unregistered code or forgets to update the catalog:
+
+* The finding is **instantly intercepted and converted to a `CompilerBug` (`INT0000`)**.
+* Test suites fail fast with an unmistakable failure highlighting the missing registration.
+* Unregistered codes never reach the developer console, LSP, or user-facing advisories.
+
+---
+
+== Contributor Workflow: Registering New Codes
+
+When introducing new compiler findings:
+
+1. **Implement `FindingCode` in the Appropriate Domain Enum**:
++
+[source,java]
+----
+package org.bourbon.compiler.finding.code;
+
+public enum SyntaxErrorCode implements FindingCode {
+    UnexpectedCharacter("SYN0001", "Unexpected character"),
+    UnbalancedMultilineComment("SYN0002", "Unbalanced multi-line comment"),
+    InvalidEscapeSequence("SYN0004", "Invalid character escape sequence");
+
+    private final String id;
+    private final String title;
+
+    SyntaxErrorCode(String id, String title) {
+        this.id = id;
+        this.title = title;
+    }
+
+    @Override public String id() { return id; }
+    @Override public String title() { return title; }
+}
+----
+
+2. **Register the Enum in Core Catalog Provider**:
+Ensure your enum class is included in the standard catalog builder wiring (e.g., in `CatalogCode.standardCodes()` or CLI setup):
++
+[source,java]
+----
+Catalog.builder()
+       .add(SyntaxErrorCode.class)
+       .build();
+----
+
+3. **Verify with Pipeline Tests**:
+Run `bazel --batch test //:test`. If your pass emits a code not registered in the catalog mounted by `BourbonEngineExecutionContext` or `ReplCommand`, the validating layer will trigger `CompilerBug` and your test will fail immediately with the registration diff.
