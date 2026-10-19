@@ -1,32 +1,34 @@
 /*
  * Bourbon Language Branding & Stylesheet Overrides
- * Sourced from the Bourbon Branding & Documentation Style Guide.
- * Implements a warm, low-eye-strain "cacao, honey, and cream" design system.
- * Incorporates brand-accurate typography pairings (Orbitron, Montserrat, Lora).
- * Formatted with modern, native nested CSS blocks for readability and structure.
+ * Integrated from Stitch Design System ("Bourbon Amber Docs" & "Bourbon Amber Dark Docs")
+ * Fuses warm artisanal roast tones (espresso, caramelized amber, vanilla parchment)
+ * with modern technical precision and high-contrast ergonomics.
  */
 
 :root {
   /* Font Families */
-  --font-family-body: 'Lora', Georgia, 'Times New Roman', serif;
+  --font-family-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-family-title: 'Orbitron', sans-serif; /* Techno-sans matching "Bourbon" logotype */
-  --font-family-sans: 'Montserrat', sans-serif; /* Spaced geometric-sans matching "PROGRAMMING LANGUAGE" */
+  --font-family-headline: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-family-sans: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-family-mono: 'JetBrains Mono', 'Fira Code', monospace;
 
-  /* Light Mode Colors (Vanilla Cream & Honey) */
-  --color-canvas-bg: #FAF6EE;
-  --color-surface-bg: #FDFBF7;
-  --color-navbar-bg: #29180E; /* Deep Dark Espresso for a premium header */
-  --color-navbar-text: #FAF0E6;
-  --color-brand-primary: #D97706; /* Bourbon Amber */
-  --color-brand-secondary: #F59E0B; /* Golden Honey */
-  --color-text-primary: #29180E; /* Charcoal Espresso */
-  --color-text-secondary: #5C3A21; /* Toasted Cocoa */
-  --color-border: #E6DFD3;
-  --color-code-bg: #1F130A; /* Dark Cacao code blocks even in light mode */
-  --color-code-text: #FAF0E6;
-  --color-admonition-bg: #EBF3FC;
-  --color-admonition-border: #2563EB;
+  /* Light Mode Colors (Bourbon Amber Docs - Parchment & Honey) */
+  --color-canvas-bg: #fdfbf7; /* Milk-cream canvas */
+  --color-surface-bg: #f7f3eb; /* Soft parchment for sidebars/panels */
+  --color-surface-raised: #ffffff; /* Floating cards */
+  --color-navbar-bg: #2b1810; /* Deep Secondary Espresso */
+  --color-navbar-text: #fdfbf7;
+  --color-brand-primary: #b45309; /* Bourbon Amber */
+  --color-brand-secondary: #ca8a04; /* Caramel Ochre */
+  --color-text-primary: #1c1c17; /* Deep Espresso Ink - High Contrast */
+  --color-text-secondary: #564338; /* Roasted Cocoa */
+  --color-text-subdued: #897267;
+  --color-border: #e8decb; /* Parchment Border */
+  --color-code-bg: #1e140d; /* Rich Dark Roast code block */
+  --color-code-text: #fdf8f0;
+  --color-admonition-bg: #f7f3eb;
+  --color-admonition-border: #b45309;
 }
 
 /* Global Reset & Core Canvas */
@@ -34,26 +36,28 @@ body {
   font-family: var(--font-family-body);
   background-color: var(--color-canvas-bg);
   color: var(--color-text-primary);
-  line-height: 1.7;
+  line-height: 1.75;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .body {
   background-color: var(--color-canvas-bg);
 }
 
-/* Header & Navbar Nesting */
+/* Header & Navbar */
 .header {
   .navbar {
     background-color: var(--color-navbar-bg);
     border-bottom: 2px solid var(--color-brand-primary);
-    font-family: var(--font-family-sans);
+    font-family: var(--font-family-headline);
 
     .navbar-brand {
       .navbar-item {
         font-family: var(--font-family-title);
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.12em; /* High tracking to reflect the brand aesthetic */
+        letter-spacing: 0.1em;
         color: var(--color-navbar-text) !important;
         font-size: 1.15rem;
 
@@ -67,10 +71,10 @@ body {
       .navbar-item,
       .navbar-link {
         color: var(--color-navbar-text) !important;
-        font-family: var(--font-family-sans);
+        font-family: var(--font-family-headline);
         font-size: 0.85rem;
         text-transform: uppercase;
-        letter-spacing: 0.08em;
+        letter-spacing: 0.06em;
 
         &:hover {
           background-color: rgba(255, 255, 255, 0.08) !important;
@@ -81,32 +85,44 @@ body {
   }
 }
 
-/* General Layout Accents (Montserrat font-family mapping) */
+/* Layout Elements */
 .nav-container,
 .toc,
 .button,
 .breadcrumbs,
 .edit-this-page {
-  font-family: var(--font-family-sans);
+  font-family: var(--font-family-headline);
 }
 
-/* Sidebar Navigation Menu Nesting */
+/* Sidebar Navigation Menu */
+.nav-container,
+.nav,
+.nav .panels,
+.nav-panel-menu,
+.nav-panel-explore {
+  background-color: var(--color-surface-bg) !important;
+}
+
 .nav-container {
-  background-color: var(--color-surface-bg);
   border-right: 1px solid var(--color-border);
 
   .nav-menu {
     .title {
-      color: var(--color-text-primary);
-      font-family: var(--font-family-title);
+      color: var(--color-text-primary) !important;
+      font-family: var(--font-family-headline);
       text-transform: uppercase;
       letter-spacing: 0.06em;
       font-weight: 700;
-      font-size: 0.95rem;
+      font-size: 0.9rem;
+
+      a {
+        color: var(--color-text-primary) !important;
+      }
     }
 
     .nav-link {
       color: var(--color-text-secondary);
+      font-family: var(--font-family-body);
       font-size: 0.9rem;
 
       &:hover {
@@ -116,13 +132,43 @@ body {
     }
 
     .nav-item.is-current-page > .nav-link {
-      color: var(--color-brand-primary);
+      color: var(--color-brand-primary) !important;
       font-weight: 600;
+    }
+  }
+
+  .nav-panel-explore {
+    border-top: 1px solid var(--color-border);
+
+    .context {
+      color: var(--color-text-primary) !important;
+      background-color: var(--color-surface-bg) !important;
+      box-shadow: none !important;
+    }
+
+    .components {
+      background-color: var(--color-surface-bg) !important;
+      box-shadow: none !important;
+
+      .component .title a {
+        color: var(--color-text-primary) !important;
+      }
+
+      .component .version a {
+        background-color: var(--color-border) !important;
+        color: var(--color-text-secondary) !important;
+      }
+
+      .component.is-current a,
+      .component .is-current a {
+        background-color: var(--color-brand-primary) !important;
+        color: var(--color-navbar-text) !important;
+      }
     }
   }
 }
 
-/* Table of Contents (TOC) Nesting */
+/* Table of Contents (TOC) */
 .toc {
   background-color: var(--color-surface-bg);
   border-left: 1px solid var(--color-border);
@@ -132,7 +178,7 @@ body {
     font-size: 0.85rem;
 
     & > .title {
-      font-family: var(--font-family-sans);
+      font-family: var(--font-family-headline);
       text-transform: uppercase;
       letter-spacing: 0.08em;
       font-weight: 700;
@@ -156,7 +202,7 @@ body {
   }
 }
 
-/* Breadcrumbs & Toolbar Nesting */
+/* Breadcrumbs & Toolbar */
 .toolbar {
   background-color: var(--color-surface-bg);
   border-bottom: 1px solid var(--color-border);
@@ -174,9 +220,27 @@ body {
 }
 
 /* 
- * Main Document Content & Typography Nesting
+ * Main Document Content & Typography
  */
+.doc,
+.doc p,
+.doc li,
+.doc dt,
+.doc dd,
+.doc blockquote {
+  color: var(--color-text-primary) !important;
+}
+
 .doc {
+  font-family: var(--font-family-body);
+  font-size: 1rem;
+  line-height: 1.75;
+
+  strong, b {
+    color: var(--color-text-primary) !important;
+    font-weight: 700;
+  }
+
   /* Document Links */
   a {
     color: var(--color-brand-primary);
@@ -193,61 +257,62 @@ body {
     font-family: var(--font-family-title);
     color: var(--color-text-primary);
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.04em;
     font-size: 2.15rem;
+    line-height: 1.3;
     margin-bottom: 1.5rem;
   }
 
   h2 {
-    font-family: var(--font-family-sans);
+    font-family: var(--font-family-headline);
     font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     color: var(--color-text-primary);
     border-bottom: 2px solid var(--color-border);
-    padding-bottom: 0.3em;
+    padding-bottom: 0.35em;
     font-size: 1.45rem;
     margin-top: 2rem;
   }
 
   h3 {
-    font-family: var(--font-family-sans);
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    font-family: var(--font-family-headline);
+    font-weight: 600;
+    letter-spacing: 0.01em;
     color: var(--color-text-primary);
-    font-size: 1.2rem;
+    font-size: 1.25rem;
     margin-top: 1.75rem;
   }
 
   h4 {
-    font-family: var(--font-family-sans);
+    font-family: var(--font-family-headline);
     font-weight: 600;
     color: var(--color-text-secondary);
     font-size: 1.05rem;
   }
 
-  /* Monospace & Inline Code Elements */
+  /* Monospace & Inline Code */
   code, pre {
     font-family: var(--font-family-mono) !important;
   }
 
   & :not(pre) > code {
-    background-color: rgba(217, 119, 6, 0.1);
-    color: #B45309;
-    padding: 0.2em 0.4em;
+    background-color: rgba(180, 83, 9, 0.08);
+    color: var(--color-brand-primary);
+    border: 1px solid rgba(180, 83, 9, 0.18);
+    padding: 0.15em 0.4em;
     border-radius: 4px;
-    font-size: 0.9em;
+    font-size: 0.88em;
   }
 
-  /* Code Block Panels (Listing Blocks) */
+  /* Code Block Panels */
   .listingblock {
     pre {
       background-color: var(--color-code-bg) !important;
       color: var(--color-code-text) !important;
       border-radius: 8px;
-      border: 1px solid #3A2312;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+      border: 1px solid #3d2719;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
       padding: 1.25rem !important;
 
       code {
@@ -257,18 +322,16 @@ body {
       }
     }
 
-    /* 
-     * Warm-Dark Syntax Highlighting Theme (Nested under .listingblock)
-     */
+    /* Stitch Syntax Highlighting */
     .hljs-comment,
     .hljs-quote {
-      color: #9E7E6B !important; /* Muted roasted chicory */
+      color: #8c7e72 !important; /* Espresso ash */
       font-style: italic !important;
     }
 
     .hljs-keyword,
     .hljs-selector-tag {
-      color: #F59E0B !important; /* Golden Honey */
+      color: #f59e0b !important; /* Amber gold */
       font-weight: 600 !important;
     }
 
@@ -276,35 +339,35 @@ body {
     .hljs-class .hljs-title,
     .hljs-attribute,
     .hljs-name {
-      color: #FDBA74 !important; /* Soft warm peach */
+      color: #fcd34d !important; /* Warm vanilla yellow */
       font-weight: 600 !important;
     }
 
     .hljs-string,
     .hljs-doctag {
-      color: #4ADE80 !important; /* Soft Leaf Green */
+      color: #86efac !important; /* Soft sage green */
     }
 
     .hljs-number,
     .hljs-literal {
-      color: #38BDF8 !important; /* Cool Sky Blue */
+      color: #f97316 !important; /* Warm blood orange */
     }
 
     .hljs-title,
     .hljs-function .hljs-title {
-      color: #FAF0E6 !important; /* Whipped Cream */
+      color: #fdf8f0 !important; /* Cream White */
       font-weight: 600 !important;
     }
 
     .hljs-built_in,
     .hljs-builtin-name {
-      color: #FB7185 !important; /* Warm coral pink */
+      color: #fb7185 !important;
     }
 
     .hljs-symbol,
     .hljs-bullet,
     .hljs-operator {
-      color: #FAF0E6 !important;
+      color: #fbcfe8 !important;
     }
 
     .hljs-subst {
@@ -312,27 +375,24 @@ body {
     }
 
     .hljs-meta {
-      color: #9E7E6B !important;
+      color: #ca8a04 !important;
       font-weight: 600 !important;
     }
 
     .hljs-variable,
     .hljs-template-variable {
-      color: #F43F5E !important;
+      color: #f43f5e !important;
     }
   }
 
-  /* 
-   * Admonition Blocks Nesting
-   */
+  /* Admonition Blocks */
   .admonitionblock {
     background-color: var(--color-admonition-bg) !important;
-    border-left: 6px solid var(--color-admonition-border) !important;
+    border-left: 4px solid var(--color-admonition-border) !important;
     border-radius: 6px !important;
     padding: 1.25rem !important;
     margin: 1.5rem 0 !important;
 
-    /* Cell Overrides & Structural reset inside the table */
     table, tr, td {
       border: none !important;
       background-color: transparent !important;
@@ -342,87 +402,175 @@ body {
       color: var(--color-admonition-border) !important;
       font-weight: 700 !important;
       text-transform: uppercase !important;
-      font-family: var(--font-family-sans) !important;
+      font-family: var(--font-family-headline) !important;
       font-size: 0.85rem !important;
       letter-spacing: 0.08em !important;
       padding-right: 1.25rem !important;
 
-      /* Color the background badge icon to match the left border */
       i {
         background-color: var(--color-admonition-border) !important;
-        color: #FAF0E6 !important; /* Whipped Cream text */
+        color: #ffffff !important;
       }
     }
 
     td.content {
-      color: var(--color-text-secondary) !important;
+      color: var(--color-text-primary) !important;
       font-size: 0.95rem !important;
     }
 
-    /* Distinct Admonition Custom Theme variables */
     &.note {
-      --color-admonition-bg: #F3EBE1; /* Toasted milk-tea / latte */
-      --color-admonition-border: #5C3A21; /* Toasted Cocoa */
+      --color-admonition-bg: rgba(180, 83, 9, 0.06);
+      --color-admonition-border: #b45309;
     }
 
     &.tip {
-      --color-admonition-bg: #ECF2E4; /* Soft warm sage green */
-      --color-admonition-border: #4D7C0F; /* Olive green */
+      --color-admonition-bg: rgba(77, 124, 15, 0.06);
+      --color-admonition-border: #4d7c0f;
     }
 
     &.important {
-      --color-admonition-bg: #FCF0D2; /* Caramelized honey */
-      --color-admonition-border: #D97706; /* Bourbon Amber */
+      --color-admonition-bg: rgba(202, 138, 4, 0.06);
+      --color-admonition-border: #ca8a04;
     }
 
     &.warning {
-      --color-admonition-bg: #FCEAE4; /* Soft warm copper / terracotta tint */
-      --color-admonition-border: #C2410C; /* Terracotta orange */
+      --color-admonition-bg: rgba(220, 38, 38, 0.06);
+      --color-admonition-border: #dc2626;
     }
 
     &.caution {
-      --color-admonition-bg: #F7E5EC; /* Plum-rose / burgundy-biscuit tint */
-      --color-admonition-border: #9D174D; /* Matured burgundy */
+      --color-admonition-bg: rgba(157, 23, 77, 0.06);
+      --color-admonition-border: #9d174d;
     }
   }
 
   /* Table styles & alignments */
-  th, td {
-    border-color: var(--color-border);
+  table.tableblock {
+    background-color: var(--color-surface-bg) !important;
+    border: 1px solid var(--color-border) !important;
+    border-collapse: collapse;
+    width: 100%;
+    margin: 1.75rem 0;
+    border-radius: 6px;
+    overflow: hidden;
+
+    th.tableblock {
+      background-color: var(--color-surface-bg) !important;
+      color: var(--color-text-primary) !important;
+      border: 1px solid var(--color-border) !important;
+      border-bottom: 2px solid var(--color-brand-primary) !important;
+      font-family: var(--font-family-headline);
+      font-weight: 700;
+      padding: 0.75rem 1rem !important;
+    }
+
+    td.tableblock {
+      color: var(--color-text-primary) !important;
+      border: 1px solid var(--color-border) !important;
+      background-color: transparent !important;
+      padding: 0.75rem 1rem !important;
+    }
+
+    tr:nth-of-type(even) {
+      background-color: rgba(180, 83, 9, 0.04) !important;
+    }
+
+    tr:nth-of-type(odd) {
+      background-color: transparent !important;
+    }
+  }
+
+  /* Diagrams and Architecture Schematics */
+  .imageblock,
+  .mermaid-diagram-container {
+    margin: 2rem 0 !important;
+    text-align: center;
+
+    .content,
+    &.mermaid-diagram-container {
+      background-color: var(--color-surface-bg) !important;
+      border: 1px solid var(--color-border) !important;
+      border-radius: 8px !important;
+      padding: 1.5rem !important;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12) !important;
+      display: block;
+      max-width: 100%;
+      overflow-x: auto;
+      text-align: center;
+
+      pre {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+      }
+
+      .mermaid {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        width: 100%;
+        margin: 0 auto;
+
+        svg {
+          width: 100% !important;
+          max-width: 820px !important;
+          min-width: min(100%, 640px) !important;
+          height: auto !important;
+        }
+      }
+
+      img {
+        display: block;
+        margin: 0 auto;
+        max-width: 100%;
+        height: auto;
+      }
+    }
+
+    .title {
+      font-family: var(--font-family-headline);
+      color: var(--color-text-secondary);
+      font-size: 0.85rem;
+      margin-top: 0.5rem;
+      font-style: italic;
+    }
   }
 }
 
-/* Footer Nesting */
+/* Footer */
 footer.footer {
   background-color: var(--color-navbar-bg);
-  color: #A18262;
+  color: #c7bcaf;
   border-top: 2px solid var(--color-brand-primary);
   padding: 2.5rem;
-  font-family: var(--font-family-sans);
+  font-family: var(--font-family-headline);
   font-size: 0.85rem;
 
   a {
-    color: var(--color-brand-secondary);
+    color: var(--color-brand-primary);
   }
 }
 
 /*
- * DARK MODE SUPPORT (Roasted Espresso & Gold)
- * Nested overrides triggered seamlessly based on preferred color scheme
+ * DARK MODE SUPPORT (Bourbon Amber Dark Docs from Stitch)
  */
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-canvas-bg: #120B05;
-    --color-surface-bg: #1F130A;
-    --color-navbar-bg: #0D0704;
-    --color-navbar-text: #FAF0E6;
-    --color-brand-primary: #F59E0B; /* Liquid Gold */
-    --color-brand-secondary: #B45309; /* Caramel */
-    --color-text-primary: #FAF0E6; /* Whipped Cream */
-    --color-text-secondary: #D4C2B3; /* Soft cream/gray */
-    --color-border: #3A2312;
-    --color-code-bg: #0D0704;
-    --color-code-text: #FAF0E6;
+    --color-canvas-bg: #14100c; /* Roasted Espresso baseline */
+    --color-surface-bg: #1d1712; /* Dark Smoked Oak for sidebar, nav */
+    --color-surface-raised: #261e18; /* Elevated Cask */
+    --color-surface-highlight: #332820; /* Cask Highlight */
+    --color-navbar-bg: #100c09;
+    --color-navbar-text: #fdf8f0;
+    --color-brand-primary: #f59e0b; /* Radiant Glowing Amber */
+    --color-brand-secondary: #d97706; /* Toasted Caramel */
+    --color-text-primary: #fdf8f0; /* Cream White - Crisp High Contrast */
+    --color-text-secondary: #c7bcaf; /* Muted Chicory */
+    --color-text-subdued: #8c7e72; /* Espresso Ash */
+    --color-border: #3b332e; /* Warm Border */
+    --color-code-bg: #1b1510; /* Code surface container */
+    --color-code-text: #fdf8f0;
   }
 
   body {
@@ -434,38 +582,77 @@ footer.footer {
     background-color: var(--color-canvas-bg);
   }
 
-  /* Dark mode specific elements */
   .doc {
     & :not(pre) > code {
       background-color: rgba(245, 158, 11, 0.15);
-      color: #FBBF24;
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.25);
+    }
+
+    /* Admonition content contrast */
+    .admonitionblock td.content {
+      color: var(--color-text-primary) !important;
+    }
+
+    /* Code block container elevation */
+    .listingblock pre {
+      border: 1px solid var(--color-border) !important;
+      box-shadow: 0 4px 20px -2px rgba(10, 8, 6, 0.6), 0 0 0 1px rgba(245, 158, 11, 0.1) !important;
+    }
+
+    /* Diagram card in dark mode */
+    .imageblock .content,
+    .mermaid-diagram-container {
+      background-color: #1a140f !important;
+      border: 1px solid var(--color-border) !important;
+      box-shadow: 0 4px 20px -2px rgba(10, 8, 6, 0.6), 0 0 0 1px rgba(245, 158, 11, 0.1) !important;
+    }
+
+    /* Table dark mode overrides */
+    table.tableblock {
+      background-color: var(--color-surface-bg) !important;
+      border-color: var(--color-border) !important;
+
+      th.tableblock {
+        background-color: #261e18 !important;
+        color: var(--color-brand-primary) !important;
+        border-color: var(--color-border) !important;
+      }
+
+      td.tableblock {
+        border-color: var(--color-border) !important;
+      }
+
+      tr:nth-of-type(even) {
+        background-color: rgba(245, 158, 11, 0.04) !important;
+      }
     }
 
     /* Admonition Overrides for Dark Mode */
     .admonitionblock {
       &.note {
-        --color-admonition-bg: #1F1915; /* Very dark warm latte */
-        --color-admonition-border: #9E7E6B; /* Soft warm chicory tan */
+        --color-admonition-bg: #211a14;
+        --color-admonition-border: #f59e0b;
       }
 
       &.tip {
-        --color-admonition-bg: #161C12; /* Very dark sage green */
-        --color-admonition-border: #84CC16; /* Bright olive/sage */
+        --color-admonition-bg: #192014;
+        --color-admonition-border: #84cc16;
       }
 
       &.important {
-        --color-admonition-bg: #2C1E14; /* Very dark amber/caramel */
-        --color-admonition-border: #F59E0B; /* Liquid Gold */
+        --color-admonition-bg: #231d16;
+        --color-admonition-border: #fbbf24;
       }
 
       &.warning {
-        --color-admonition-bg: #2D1611; /* Very dark copper */
-        --color-admonition-border: #F97316; /* Burnt orange */
+        --color-admonition-bg: #261812;
+        --color-admonition-border: #f97316;
       }
 
       &.caution {
-        --color-admonition-bg: #2E121C; /* Very dark burgundy/plum */
-        --color-admonition-border: #EC4899; /* Bright pink */
+        --color-admonition-bg: #26141a;
+        --color-admonition-border: #ec4899;
       }
     }
   }

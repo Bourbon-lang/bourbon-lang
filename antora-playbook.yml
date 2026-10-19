@@ -16,6 +16,4 @@ ui:
 output:
   dir: ./build/site
 
-asciidoc:
-  extensions:
-    - asciidoctor-kroki
+

@@ -2,16 +2,16 @@
   {{#if page.breadcrumbs}}
   <ul>
     {{#with page.componentVersion}}
-    {{#if (and ./title (ne ./title @root.page.breadcrumbs.0.sourceLine))}}
+    {{#if (and ./title (ne ./title @root.page.breadcrumbs.0.content))}}
     <li><a href="{{{relativize ./url}}}">{{{./title}}}</a></li>
     {{/if}}
     {{/with}}
     {{#each page.breadcrumbs}}
     <li>
     {{~#if (and ./url (eq ./urlType 'internal'))~}}
-    <a href="{{{relativize ./url}}}">{{{./sourceLine}}}</a>
+    <a href="{{{relativize ./url}}}">{{{./content}}}</a>
     {{~else~}}
-    {{{./sourceLine}}}
+    {{{./content}}}
     {{~/if~}}
     </li>
     {{/each}}

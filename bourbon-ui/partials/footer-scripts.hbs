@@ -3,3 +3,92 @@
 {{#if env.SITE_SEARCH_PROVIDER}}
 {{> search-scripts}}
 {{/if}}
+<script type="module">
+  const mermaidBlocks = document.querySelectorAll('.listingblock code.language-mermaid, .listingblock code[data-lang="mermaid"], pre.mermaid');
+  if (mermaidBlocks.length > 0) {
+    const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs');
+
+    const darkThemeVars = {
+      darkMode: true,
+      background: 'transparent',
+      fontFamily: 'Plus Jakarta Sans, sans-serif',
+      fontSize: '16px',
+      primaryColor: '#261e18',
+      primaryTextColor: '#fdf8f0',
+      primaryBorderColor: '#d97706',
+      lineColor: '#f59e0b',
+      secondaryColor: '#1d1712',
+      secondaryTextColor: '#fdf8f0',
+      secondaryBorderColor: '#8c7e72',
+      tertiaryColor: '#1b1510',
+      tertiaryTextColor: '#fdf8f0',
+      tertiaryBorderColor: '#3b332e',
+      clusterBkg: '#1d1712',
+      clusterBorder: '#534434',
+      edgeLabelBackground: '#1d1712',
+      nodeBorder: '#d97706'
+    };
+
+    const lightThemeVars = {
+      darkMode: false,
+      background: 'transparent',
+      fontFamily: 'Plus Jakarta Sans, sans-serif',
+      fontSize: '16px',
+      primaryColor: '#ffffff',
+      primaryTextColor: '#1c1c17',
+      primaryBorderColor: '#b45309',
+      lineColor: '#b45309',
+      secondaryColor: '#f7f3eb',
+      secondaryTextColor: '#1c1c17',
+      secondaryBorderColor: '#e8decb',
+      tertiaryColor: '#fdfbf7',
+      clusterBkg: '#f7f3eb',
+      clusterBorder: '#e8decb',
+      edgeLabelBackground: '#f7f3eb',
+      nodeBorder: '#b45309'
+    };
+
+    function renderMermaid() {
+      const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      mermaid.initialize({
+        startOnLoad: false,
+        theme: 'base',
+        themeVariables: isDark ? darkThemeVars : lightThemeVars,
+        flowchart: {
+          htmlLabels: true,
+          curve: 'basis',
+          nodeSpacing: 50,
+          rankSpacing: 75,
+          diagramPadding: 20,
+          subGraphTitleMargin: {
+            top: 15,
+            bottom: 25
+          },
+          useMaxWidth: false
+        }
+      });
+
+      mermaidBlocks.forEach((codeEl, idx) => {
+        let container = codeEl.closest('.listingblock');
+        if (!container) container = codeEl;
+
+        if (!container.dataset.mermaidSrc) {
+          container.dataset.mermaidSrc = codeEl.textContent.trim();
+        }
+
+        container.classList.add('mermaid-diagram-container');
+        container.innerHTML = `<div class="mermaid" id="mermaid-${idx}">${container.dataset.mermaidSrc}</div>`;
+      });
+
+      mermaid.run({
+        querySelector: '.mermaid'
+      });
+    }
+
+    renderMermaid();
+
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+      renderMermaid();
+    });
+  }
+</script>

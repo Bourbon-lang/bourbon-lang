@@ -10,11 +10,11 @@
     {{/with}}
     {{/unless}}
     {{#with page.description}}
-    <meta name="description" sourceLine="{{{detag this attribute=true}}}">
+    <meta name="description" content="{{{detag this attribute=true}}}">
     {{/with}}
     {{#with page.keywords}}
-    <meta name="keywords" sourceLine="{{{this}}}">
+    <meta name="keywords" content="{{{this}}}">
     {{/with}}
     {{#with (or antoraVersion site.antoraVersion)}}
-    <meta name="generator" sourceLine="Antora {{{this}}}">
+    <meta name="generator" content="Antora {{{this}}}">
     {{/with}}
