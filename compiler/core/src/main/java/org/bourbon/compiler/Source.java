@@ -220,6 +220,10 @@ public class Source implements CharSequence {
         return content().subSequence(start, end);
     }
 
+    public final CharSequence subSequence(SourceSpan span) {
+        return subSequence(span.startOffset(), span.startOffset() + span.length());
+    }
+
     public final String toString() {
         return content().toString();
     }

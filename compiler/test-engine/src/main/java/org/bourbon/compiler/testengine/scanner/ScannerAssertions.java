@@ -1,28 +1,105 @@
 package org.bourbon.compiler.testengine.scanner;
 
+import org.bourbon.compiler.Sources;
 import org.bourbon.compiler.Token;
-import org.bourbon.compiler.diagnostic.Diagnostic;
-import org.bourbon.compiler.testengine.scanner.Actual.ActualDiagnostic;
+import org.bourbon.compiler.diagnostic.Finding;
+import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
+import org.bourbon.compiler.testengine.scanner.Actual.ActualFinding;
 import org.bourbon.compiler.testengine.scanner.Actual.ActualToken;
-import org.bourbon.compiler.testengine.scanner.Expectation.ExpectedDiagnostic;
+import org.bourbon.compiler.testengine.scanner.Expectation.ExpectedFinding;
 import org.bourbon.compiler.testengine.scanner.Expectation.ExpectedToken;
-import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.CompareDiagnostic;
+import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.CompareFinding;
 import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.CompareToken;
 import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.Missing;
 import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.Unexpected;
+import org.bourbon.compiler.testengine.utils.CharSequences;
+import org.bourbon.compiler.util.Strings;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AssertionFailureBuilder;
 import org.junit.jupiter.api.NamedExecutable;
+import org.opentest4j.MultipleFailuresError;
 
 import java.util.*;
 
+import static java.util.stream.Collectors.joining;
 import static org.junit.jupiter.api.AssertionFailureBuilder.assertionFailure;
 
 public class ScannerAssertions {
 
     public static List<ScannerAssertion> assertScannerResultsEquals(ScannerTestCase testCase, List<Expectation> expectations, List<Actual> actuals) {
+        debugExpectedVsActuals(testCase.input().length(), expectations, actuals);
         var executables = new ArrayList<ScannerAssertion>(expectations.size() + actuals.size());
         var it = new Aligner(expectations.listIterator(), actuals.listIterator());
         it.forEachRemaining(executables::addLast);
         return List.copyOf(executables);
+    }
+
+    private static void debugExpectedVsActuals(int length, List<Expectation> expectations, List<Actual> actuals) {
+        var expectedVsActuals = new @Nullable String[length + 1][2];
+
+        expectations.forEach(e -> System.out.println(e.startOffset() + " (of " + length + "): " + toString(e)));
+
+        expectations.forEach(e -> expectedVsActuals[e.startOffset()][0] = toString(e));
+        actuals.forEach(a -> expectedVsActuals[a.startOffset()][1] = toString(a));
+
+        int maxExpectedWidth = 0;
+        int maxActualWifth = 0;
+        for (var i = 0; i < length; i++) {
+            var expected = expectedVsActuals[i][0];
+            var actual = expectedVsActuals[i][1];
+            if (expected == null && actual == null) continue;
+
+            maxExpectedWidth = Math.max(maxExpectedWidth, expected == null ? 0 : expected.length());
+            maxActualWifth = Math.max(maxActualWifth, actual == null ? 0 : actual.length());
+        }
+
+        System.out.println("╓" + "─".repeat(maxExpectedWidth + maxActualWifth + 7) + "╖");
+        for (var i = 0; i < length; i++) {
+            var expected = expectedVsActuals[i][0];
+            var actual = expectedVsActuals[i][1];
+            if (expected == null && actual == null) continue;
+
+            if (expected == null) expected = " ".repeat(maxExpectedWidth);
+            if (expected.length() < maxExpectedWidth)
+                expected = " ".repeat(maxExpectedWidth - expected.length()) + expected;
+
+            if (actual == null) actual = " ".repeat(maxActualWifth);
+            if (actual.length() < maxActualWifth)
+                actual += " ".repeat(maxActualWifth - actual.length());
+
+            System.out.printf("║ %s <=> %s ║%n", expected, actual);
+        }
+        System.out.println("╙" + "─".repeat(2 * maxExpectedWidth + 7) + "╜");
+    }
+
+    private static String toString(Actual a) {
+        return switch (a) {
+            case ActualToken(var token) -> toString(token);
+            case ActualFinding(var finding) -> toString(finding);
+        };
+    }
+
+    private static String toString(Expectation e) {
+        return switch (e) {
+            case ExpectedToken(_, var token) -> toString(token);
+            case ExpectedFinding f -> toString(f);
+        };
+    }
+
+    private static String toString(ExpectedFinding finding) {
+        return formatFinding(finding.code().id(), finding.line(), finding.column());
+    }
+
+    private static String toString(Finding finding) {
+        return formatFinding(finding.code().id(), finding.requirePrimary().line(), finding.requirePrimary().column());
+    }
+
+    private static String formatFinding(CharSequence code, int line, int column) {
+        return "[%s] %d:%d".formatted(code, line, column);
+    }
+
+    private static String toString(Token token) {
+        return token.type() + " " + token.line() + ":" + token.column();
     }
 
     /// Iterator over lists (iterators) of expectations and actual values
@@ -37,7 +114,6 @@ public class ScannerAssertions {
     private static final class Aligner implements Iterator<ScannerAssertion> {
         private final int LOOKAHEAD_WINDOW = 4;
 
-        private final List<NamedExecutable> executables = new ArrayList<>();
         private final ListIterator<Expectation> expectations;
         private final ListIterator<Actual> actuals;
 
@@ -75,11 +151,11 @@ public class ScannerAssertions {
                             && tokenLexemeEquals(e, a)
                             && startOffsetEquals(expected, actual)) {
                         return new CompareToken(e, a);
-                    } else if (expected instanceof ExpectedDiagnostic e
-                            && actual instanceof ActualDiagnostic a
-                            && diagnosticCodeEquals(e, a)
+                    } else if (expected instanceof ExpectedFinding e
+                            && actual instanceof ActualFinding a
+                            && findingCodeEquals(e, a)
                             && startOffsetEquals(e, a)) {
-                        return new CompareDiagnostic(e, a);
+                        return new CompareFinding(e, a);
                     }
 
                     // 2. Mismatch: calculate lookahead and rewind both iterators
@@ -114,9 +190,9 @@ public class ScannerAssertions {
                 if (expected instanceof ExpectedToken e
                         && actual instanceof ActualToken a) {
                     return new CompareToken(e, a);
-                } else if (expected instanceof ExpectedDiagnostic e
-                        && actual instanceof ActualDiagnostic a) {
-                    return new CompareDiagnostic(e, a);
+                } else if (expected instanceof ExpectedFinding e
+                        && actual instanceof ActualFinding a) {
+                    return new CompareFinding(e, a);
                 } else if (expected.startOffset() < actual.startOffset()) {
                     actuals.previous();
                     return new Missing(expected);
@@ -146,8 +222,8 @@ public class ScannerAssertions {
                         steps = window;
                         break;
                     }
-                } else if (expected instanceof ExpectedDiagnostic e &&  actual instanceof ActualDiagnostic a) {
-                    if (diagnosticCodeEquals(e, a)) {
+                } else if (expected instanceof ExpectedFinding e &&  actual instanceof ActualFinding a) {
+                    if (findingCodeEquals(e, a)) {
                         steps = window;
                         break;
                     }
@@ -176,8 +252,8 @@ public class ScannerAssertions {
                         steps = window;
                         break;
                     }
-                } else if (expected instanceof ExpectedDiagnostic e &&  actual instanceof ActualDiagnostic a) {
-                    if (diagnosticCodeEquals(e, a)) {
+                } else if (expected instanceof ExpectedFinding e &&  actual instanceof ActualFinding a) {
+                    if (findingCodeEquals(e, a)) {
                         steps = window;
                         break;
                     }
@@ -210,21 +286,26 @@ public class ScannerAssertions {
             private String sourceLocation() {
                 return switch (actual) {
                     case ActualToken(var t) -> Helper.of(t).sourceLocation();
-                    case ActualDiagnostic(var d) -> Helper.of(d).sourceLocation();
+                    case ActualFinding(var f) -> Helper.of(f).sourceLocation();
                 };
             }
 
             private String kind() {
                 return switch(actual) {
                     case ActualToken _ -> "token";
-                    case ActualDiagnostic _ -> "diagnostic";
+                    case ActualFinding _ -> "finding";
                 };
             }
 
             private Object payload() {
                 return switch (actual) {
-                    case ActualToken(var token) -> token;
-                    case ActualDiagnostic(var diagnostic) -> diagnostic;
+                    case ActualToken(var token) -> new TestCaseTokenGenerator()
+                            .add(token)
+                            .generate()
+                            .collect(joining("\n"));
+
+                    case ActualFinding(var finding) -> new TestCaseFindingGenerator()
+                            .apply(finding);
                 };
             }
         }
@@ -232,7 +313,7 @@ public class ScannerAssertions {
         record Missing(Expectation expectation) implements ScannerAssertion {
 
             @Override
-            public void execute() throws Throwable {
+            public void execute() {
                 assertionFailure()
                         .expected(payload())
                         .message(getName())
@@ -245,23 +326,22 @@ public class ScannerAssertions {
             }
 
             private Object payload() {
-                return switch (expectation) {
-                    case ExpectedToken(var token, var _) -> token;
-                    case ExpectedDiagnostic(var diagnostic, var _) -> diagnostic;
-                };
+                var span = expectation().span();
+                var sourceName = span.name().name();
+                return Sources.require(sourceName).subSequence(span).toString();
             }
 
             private String kind() {
                 return switch (expectation) {
                     case ExpectedToken _ -> "token";
-                    case ExpectedDiagnostic _ -> "diagnostic";
+                    case ExpectedFinding _ -> "finding";
                 };
             }
 
             private String sourceLocation() {
                 return switch (expectation) {
-                    case ExpectedToken(var t, var _) -> Helper.of(t).sourceLocation();
-                    case ExpectedDiagnostic(var d, var _) -> Helper.of(d).sourceLocation();
+                    case ExpectedToken(var _, var t) -> Helper.of(t).sourceLocation();
+                    case ExpectedFinding f -> Helper.of(f).sourceLocation();
                 };
             }
         }
@@ -284,18 +364,17 @@ public class ScannerAssertions {
             }
         }
 
-        record CompareDiagnostic(ExpectedDiagnostic expected, ActualDiagnostic actual) implements Compare {
+        record CompareFinding(ExpectedFinding expected, ActualFinding actual) implements Compare {
             @Override
             public void execute() {
-                assertDiagnosticEquals(expected.diagnostic(), actual.diagnostic());
+                assertFindingEquals(expected, actual.finding());
             }
 
             @Override
             public String getName() {
-                var diagnostic = expected.diagnostic();
-                return "Diagnostic \"%s\" at %s".formatted(
-                        diagnostic.message(),
-                        Helper.of(diagnostic).sourceLocation());
+                var expected = expected();
+                return "Finding \"%s\" at %d:%d".formatted(
+                        expected.code().id(), expected.line(), expected.column());
             }
         }
     }
@@ -308,7 +387,7 @@ public class ScannerAssertions {
             }
             if (!tokenLexemeEquals(expected, actual)) {
                 reason.add("Mismatching lexeme: expected: %s, actual: %s"
-                        .formatted(quoted(expected.lexeme()), quoted(actual.lexeme())));
+                        .formatted(Strings.quoted(expected.lexeme()), Strings.quoted(actual.lexeme())));
             }
             if (!tokenLiteralEquals(expected, actual)) {
                 if (expected.literal() == null) {
@@ -316,14 +395,14 @@ public class ScannerAssertions {
                             .formatted(actual.literal()));
                 } else if (actual.literal() == null) {
                     reason.add("Missing literal value (expected <%s>)"
-                            .formatted(expected.literal()));
+                            .formatted(Strings.quoted(expected.literal())));
                 } else if (Objects.equals(expected.literal().toString(), actual.literal().toString())) {
                     reason.add("Mismatching literal value: expected: %s<%s>, actual: %s<%s>".formatted(
                             expected.literal().getClass().getSimpleName(), expected.literal(),
                             actual.literal().getClass().getSimpleName(), actual.literal()));
                 } else {
                     reason.add("Mismatching literal value: expected: <%s>, actual: <%s>"
-                            .formatted(expected.literal(), actual.literal()));
+                            .formatted(Strings.quoted(expected.literal()), Strings.quoted(actual.literal())));
                 }
             }
 
@@ -338,93 +417,36 @@ public class ScannerAssertions {
         }
     }
 
-    private static void assertDiagnosticEquals(Diagnostic expected, Diagnostic actual) {
-        if (!Objects.equals(expected, actual)) {
-            var reason = new StringJoiner("; ");
-            if (!diagnosticCodeEquals(expected, actual)) {
-                var e = expected.code();
-                var a = actual.code();
-                reason.add("Mismatching diagnostic code: expected: <%s> (%s), actual: <%s> (%s)"
-                        .formatted(e.id(), e.title(), a.id(), a.title()));
+    private static void assertFindingEquals(ExpectedFinding expected, Finding actual) {
+        var diff = expected.diff(actual);
+        if (!diff.isEmpty()) {
+            if (diff.size() == 1) {
+                var reason = diff.getFirst();
+                AssertionFailureBuilder.assertionFailure()
+                        .message(reason.message())
+                        .reason(reason.pathSpec())
+                        .expected(reason.expected())
+                        .actual(reason.actual())
+                        .buildAndThrow();
+            } else {
+                var failures = diff.stream()
+                        .map(mismatch -> assertionFailure()
+                                .expected(mismatch.expected())
+                                .actual(mismatch.actual())
+                                .reason(mismatch.pathSpec()))
+                        .map(AssertionFailureBuilder::build)
+                        .toList();
+                throw new MultipleFailuresError(
+                        "Mismatched finding [%s] at %d:%d".formatted(
+                                expected.code().id(),
+                                expected.line(), expected.column()),
+                        failures);
             }
-            if (!diagnosticSeverityEquals(expected, actual)) {
-                reason.add("Mismatching severity: expected: <%s>, actual: <%s>"
-                        .formatted(expected.severity(), actual.severity()));
-            }
-            if (!diagnosticMessageEquals(expected, actual)) {
-                reason.add("Mismatched diagnostic message: expected: %s, actual: %s"
-                        .formatted(quoted(expected.message()), quoted(actual.message())));
-            }
-            if (!Objects.equals(expected.labels(), actual.labels())) {
-                //TODO: Make detailed inventory of which labels are different and how
-                reason.add("Mismatching diagnostic labels.");
-            }
-
-            assertionFailure()
-                    .expected(expected)
-                    .actual(actual)
-                    .message("Diagnostic %s[%s] with message %s at %s".formatted(
-                            expected.severity().name().toLowerCase(Locale.ROOT),
-                            expected.code().id(),
-                            quoted(expected.message()),
-                            Helper.of(expected).sourceLocation()))
-                    .reason(reason.toString())
-                    .buildAndThrow();
         }
     }
 
-    private static boolean diagnosticMessageEquals(Diagnostic expected, Diagnostic actual) {
-        return Objects.equals(expected.message(), actual.message());
-    }
-
-    private static boolean diagnosticSeverityEquals(Diagnostic expected, Diagnostic actual) {
-        return Objects.equals(expected.severity(), actual.severity());
-    }
-
-    private static String quoted(CharSequence lexeme) {
-        if (lexeme.isEmpty()) {
-            return "\"\"";
-        }
-
-        if (lexeme.length() == 1) {
-            var c = lexeme.charAt(0);
-            return switch (c) {
-                case '\'' -> "\"'\"";
-                default -> "'" + escape(c) + "'";
-            };
-        }
-
-        boolean hasDQ = false;
-        boolean hasSQ = false;
-
-        int i = 0;
-        var s = new StringBuilder();
-        while (i < lexeme.length()) {
-            char c =  lexeme.charAt(i++);
-            hasDQ |= c == '"';
-            hasSQ |= c == '\'';
-            s.append(escape(c));
-        }
-
-        if (hasDQ && hasSQ) {
-            return '"' + s.toString().replace("\"", "\\\"") + '"';
-        } else if (hasDQ) {
-            return "'" + s + "'";
-        }
-
-        return '"' + lexeme.toString() + '"';
-    }
-
-    private static String escape(char c) {
-        return switch (c) {
-            case '\0' -> "\\0";
-            case '\b' -> "\\b";
-            case '\n' -> "\\n";
-            case '\r' -> "\\r";
-            case '\f' -> "\\f";
-            case '\t' -> "\\t";
-            default -> String.valueOf(c);
-        };
+    private static boolean primarySpanNameEquals(Finding expected, Finding actual) {
+        return Objects.equals(expected.primarySpanName(), actual.primarySpanName());
     }
 
     private static boolean tokenLexemeEquals(ExpectedToken expected, ActualToken actual) {
@@ -447,12 +469,12 @@ public class ScannerAssertions {
         return Objects.equals(expected.literal(), actual.literal());
     }
 
-    private static boolean diagnosticCodeEquals(ExpectedDiagnostic expected, ActualDiagnostic actual) {
-        return diagnosticCodeEquals(expected.diagnostic(), actual.diagnostic());
+    private static boolean findingCodeEquals(ExpectedFinding expected, ActualFinding actual) {
+        return findingCodeEquals(expected.code(), actual.finding().code());
     }
 
-    private static boolean diagnosticCodeEquals(Diagnostic e, Diagnostic a) {
-        return Objects.equals(e.code().id(), a.code().id());
+    private static boolean findingCodeEquals(ExpectedFinding.ExpectedCode expected, DiagnosticCode actual) {
+        return CharSequences.equals(expected.id(), actual.id());
     }
 
     private static boolean startOffsetEquals(Expectation expected, Actual actual) {

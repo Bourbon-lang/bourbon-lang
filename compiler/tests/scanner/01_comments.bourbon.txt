@@ -16,11 +16,27 @@ Unbalanced Multiline Comment
  /* Another nested comment. We should suggest closing it.
 */
 ---
-error[SYN0002]: Unbalanced multiline comment
+---
+---
+---
+---
+---
+---
+---
+---
+---
+---
+finding[SYN0002]: Unbalanced multiline comment
   --> 01_comments.bourbon.txt:11:1
-     |
-  11 | /*
-     | ^^ Multi-line comment starts here
-  15 |
-     | ^ Still no end of comment
-     |
+    | 
+ 11 | /* Unbalanced comment will be reported as an error
+  ! | ^^ start
+    | 
+ 15 | 
+    | ^ end
+    | 
+---
+---
+---
+---
+EOF @ 1

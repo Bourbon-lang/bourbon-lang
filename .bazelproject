@@ -1,18 +1,14 @@
-# This project view file is used by the Bazel plugin and Salesforce Bazel Java extension.
+# This project view file is used by the JetBrains Bazel plugin.
 derive_targets_from_directories: true
+
 directories:
   .
   -bazel-bin
+  -bazel-bourbon-lang
   -bazel-out
   -bazel-testlogs
   -node_modules
   -build
-
-test_sources:
-  compiler/core/src/test/java
-  compiler/cli/src/test/java
-  compiler/test-engine/src/test/java
-
 
 try_import .bazelproject.user
 

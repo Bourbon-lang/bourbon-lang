@@ -31,27 +31,12 @@ import static org.junit.platform.commons.util.StringUtils.isNotBlank;
 public class BourbonTestLauncher {
     private static final String ARG_SELECT_UNIQUE_ID = "--select-unique-id";
     private static final String ARG_SELECT_DIRECTORY = "--select-directory";
+    private static final String ARG_GENERATE_ASSERTIONS = "--generate-assertions";
     private static final String ARG_SELECT_FILE = "--select-file";
     private static final String ARG_REPORTS_DIR = "--reports-dir";
     private static final String ARG_OUTPUT_LONG = "--output";
     private static final String ARG_OUTPUT_SHORT = "-o";
-    private static final String XML_OUTPUT_FILE = "XML_OUTPUT_FILE";
-    private static final String TEST_PREMATURE_EXIT_FILE = "TEST_PREMATURE_EXIT_FILE";
-    private static final String NO_COLOR = "NO_COLOR";
-
-    private static final class Env {
-        public static final String JB_SPACE_JOB_ID = "JB_SPACE_JOB_ID";
-        public static final String INTELLIJ_IDEA_RUN_TESTS = "INTELLIJ_IDEA_RUN_TESTS";
-        public static final String TEAMCITY_VERSION = "TEAMCITY_VERSION";
-        public static final String IDEA_INITIAL_DIRECTORY = "IDEA_INITIAL_DIRECTORY";
-        public static final String TERM_PROGRAM = "TERM_PROGRAM";
-        public static final String TERMINAL_EMULATOR = "TERMINAL_EMULATOR";
-    }
-
-    private static final class SystemProperty {
-        public static final String IDEA_ACTIVE = "idea.active";
-        public static final String IDEA_VERSION = "idea.version";
-    }
+    private static final String ARG_NO_COLOR = "--no-color";
 
     static void main(String... args) {
         var configuration = Configuration.parse(args);
@@ -59,6 +44,10 @@ public class BourbonTestLauncher {
         var request = LauncherDiscoveryRequestBuilder.request()
                 .filters(EngineFilter.includeEngines(ENGINE_ID))
                 .selectors(List.copyOf(configuration.selectors()));
+
+        if (configuration.generateAssertions()) {
+            request.configurationParameter(SystemProperty.BOURBON_TEST_GENERATE_ASSERTIONS, Boolean.toString(true));
+        }
 
         var reportsDir = configuration.reportsDir();
         if (reportsDir != null) {
@@ -155,21 +144,28 @@ public class BourbonTestLauncher {
 
     record Configuration(TestExecutionListener outputFormat, List<DiscoverySelector> selectors,
                          @Nullable Path reportsDir, @Nullable Path bazelXmlOutputFile,
-                         @Nullable Path launcherSentinelFile) {
+                         @Nullable Path launcherSentinelFile,
+                         boolean generateAssertions) {
 
         static Configuration parse(String... args) {
             String outputFormat = null;
             Path reportsDir = null;
 
-            var noColor = isNotBlank(System.getenv(NO_COLOR));
+            var noColor = isNotBlank(System.getenv(Env.NO_COLOR));
+            var generateAssertions = Env.isGenerateAssertionsEnabled();
             var selectors = new ArrayList<DiscoverySelector>(args.length / 2);
 
             var it = Arrays.asList(args).iterator();
             while (it.hasNext()) {
                 var arg = it.next();
 
-                if (arg.equals(NO_COLOR)) {
+                if (arg.equals(ARG_NO_COLOR)) {
                     noColor = true;
+                    continue;
+                }
+
+                if (arg.equals(ARG_GENERATE_ASSERTIONS)) {
+                    generateAssertions = true;
                     continue;
                 }
 
@@ -206,7 +202,7 @@ public class BourbonTestLauncher {
             }
 
             if (reportsDir == null) {
-                String bazelXml = System.getenv(XML_OUTPUT_FILE);
+                String bazelXml = System.getenv(Env.XML_OUTPUT_FILE);
                 if (bazelXml != null) {
                     Path bazelXmlPath = Path.of(bazelXml);
                     reportsDir = bazelXmlPath.getParent();
@@ -214,7 +210,7 @@ public class BourbonTestLauncher {
             }
 
             // 2. Check if Bazel/Aspect gave us an explicit destination file path
-            var bazelXmlOutputFileValue = System.getenv(XML_OUTPUT_FILE);
+            var bazelXmlOutputFileValue = System.getenv(Env.XML_OUTPUT_FILE);
             var bazelXmlOutputFile = isNotBlank(bazelXmlOutputFileValue) ? Path.of(bazelXmlOutputFileValue) : null;
             if (bazelXmlOutputFile != null) {
                 reportsDir = bazelXmlOutputFile.getParent();
@@ -222,10 +218,15 @@ public class BourbonTestLauncher {
 
             var outputListener = consoleOutputListener(outputFormat, noColor);
 
-            var prematureExitFile = System.getenv(TEST_PREMATURE_EXIT_FILE);
+            var prematureExitFile = System.getenv(Env.TEST_PREMATURE_EXIT_FILE);
             var launcherSentinelFile = prematureExitFile != null ? Path.of(prematureExitFile) : null;
 
-            return new Configuration(outputListener, List.copyOf(selectors), reportsDir, bazelXmlOutputFile, launcherSentinelFile);
+            return new Configuration(outputListener,
+                    List.copyOf(selectors),
+                    reportsDir,
+                    bazelXmlOutputFile,
+                    launcherSentinelFile,
+                    generateAssertions);
         }
 
         private static TestExecutionListener consoleOutputListener(@Nullable String value, boolean noColor) {
@@ -234,7 +235,7 @@ public class BourbonTestLauncher {
             var printWriter = isTerminal ? console.writer() : new PrintWriter(System.out, true, StandardCharsets.UTF_8);
 
             var stackTraceFormatter = createStackTraceFormatter();
-            if (isTeamCityOrIdeaEnvironment()) {
+            if (Env.isTeamCityOrIdeaEnvironment()) {
                 return teamCityTestOutputListener(printWriter, stackTraceFormatter);
             }
 
@@ -256,16 +257,6 @@ public class BourbonTestLauncher {
 
         private static StackTraceFormatter createStackTraceFormatter() {
             return new ScannerTestCaseStackTraceFormatter();
-        }
-
-        private static boolean isTeamCityOrIdeaEnvironment() {
-            return System.getenv(Env.TEAMCITY_VERSION) != null
-                    || System.getenv(Env.INTELLIJ_IDEA_RUN_TESTS) != null
-                    || System.getenv(Env.IDEA_INITIAL_DIRECTORY) != null
-                    || "IDEA".equalsIgnoreCase(System.getenv(Env.TERM_PROGRAM))
-                    || "JetBrains".equalsIgnoreCase(System.getenv(Env.TERMINAL_EMULATOR))
-                    || System.getProperty(SystemProperty.IDEA_ACTIVE) != null
-                    || System.getProperty(SystemProperty.IDEA_VERSION) != null;
         }
 
         @Override

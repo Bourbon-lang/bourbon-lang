@@ -1,5 +1,6 @@
 package org.bourbon.compiler.testengine.output;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.reporting.FileEntry;
 import org.junit.platform.engine.reporting.ReportEntry;
@@ -11,10 +12,7 @@ import org.opentest4j.AssertionFailedError;
 import java.io.PrintWriter;
 import java.time.Clock;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
-import java.util.StringJoiner;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -26,6 +24,9 @@ public class TeamcityTestOutputListener implements TestExecutionListener, Teamci
     private final ConcurrentHashMap<String, Instant> startTime = new ConcurrentHashMap<>();
     private final AtomicInteger counter = new AtomicInteger(1);
     private final Map<String, Integer> nodeIds = new ConcurrentHashMap<>();
+
+    private final Map<String, TestIdentifier> pendingHybrid = new ConcurrentHashMap<>();
+    private final Map<String, List<Runnable>> pendingEvents = new ConcurrentHashMap<>();
 
     public TeamcityTestOutputListener(PrintWriter out, StackTraceFormatter stackTraceFormatter) {
         this(out, stackTraceFormatter, Clock.systemUTC());
@@ -63,47 +64,77 @@ public class TeamcityTestOutputListener implements TestExecutionListener, Teamci
     }
 
     @Override
+    public void dynamicTestRegistered(TestIdentifier testIdentifier) {
+        testIdentifier.getParentId().ifPresent(parentId -> {
+            var parent = pendingHybrid.remove(parentId);
+            if (parent != null) {
+                emitSuiteStarted(parent);
+                flushPendingEvents(parentId);
+            }
+        });
+    }
+
+    @Override
     public void executionStarted(TestIdentifier identifier) {
         var timestamp = clock.instant();
         startTime.put(identifier.getUniqueId(), timestamp);
 
-        var serviceMessage = serviceMessage();
-        serviceMessage.add(identifier.isContainer() ? "testSuiteStarted" : "testStarted");
-        serviceMessage.add(name(identifier.getDisplayName()));
-        if (identifier.isTest()) {
-            serviceMessage.add("captureStandardOutput='true'");
-            identifier.getSource()
-                    .map(this::locationHint)
-                    .ifPresent(location -> serviceMessage.add(locationHint(location)));
+        if (isHybrid(identifier)) {
+            pendingHybrid.put(identifier.getUniqueId(), identifier);
+            return;
         }
 
-        serviceMessage.add(nodeId(identifier));
-        parentNodeId(identifier).ifPresent(id -> serviceMessage.add(parentNodeId(id)));
-        serviceMessage.add(timestamp(clock.instant()));
-
-        println(serviceMessage.toString());
+        if (identifier.isContainer()) {
+            emitSuiteStarted(identifier);
+        } else {
+            emitTestStarted(identifier);
+        }
     }
 
     @Override
     public void executionSkipped(TestIdentifier identifier, String reason) {
-        executionStarted(identifier);
+        if (!identifier.isTest()) {
+            return;
+        }
+
+        var now = clock.instant();
+        emitTestStarted(identifier);
 
         var serviceMessage = serviceMessage();
         serviceMessage.add("testIgnored");
         serviceMessage.add(name(identifier.getDisplayName()));
         serviceMessage.add(message(reason));
-
         serviceMessage.add(nodeId(identifier));
         parentNodeId(identifier).ifPresent(id -> serviceMessage.add(parentNodeId(id)));
-        serviceMessage.add(timestamp(clock.instant()));
-
+        serviceMessage.add(timestamp(now));
         println(serviceMessage.toString());
 
-        executionFinished(identifier, TestExecutionResult.aborted(null));
+        emitTestFinished(identifier, now, now);
     }
 
     @Override
     public void reportingEntryPublished(TestIdentifier identifier, ReportEntry entry) {
+        var uniqueId = identifier.getUniqueId();
+        if (pendingHybrid.containsKey(uniqueId)) {
+            pendingEvents.computeIfAbsent(uniqueId, _ -> Collections.synchronizedList(new ArrayList<>()))
+                    .add(() -> emitReportEntry(identifier, entry));
+            return;
+        }
+        emitReportEntry(identifier, entry);
+    }
+
+    @Override
+    public void fileEntryPublished(TestIdentifier identifier, FileEntry file) {
+        var uniqueId = identifier.getUniqueId();
+        if (pendingHybrid.containsKey(uniqueId)) {
+            pendingEvents.computeIfAbsent(uniqueId, _ -> Collections.synchronizedList(new ArrayList<>()))
+                    .add(() -> emitFileEntry(identifier, file));
+            return;
+        }
+        emitFileEntry(identifier, file);
+    }
+
+    private void emitReportEntry(TestIdentifier identifier, ReportEntry entry) {
         var map = new HashMap<>(entry.getKeyValuePairs());
         var stderr = map.remove("stderr");
         var stdout = map.remove("stdout");
@@ -117,8 +148,7 @@ public class TeamcityTestOutputListener implements TestExecutionListener, Teamci
         }
     }
 
-    @Override
-    public void fileEntryPublished(TestIdentifier identifier, FileEntry file) {
+    private void emitFileEntry(TestIdentifier identifier, FileEntry file) {
         var serviceMessage = serviceMessage();
         serviceMessage.add("testMetadata");
         serviceMessage.add(testName(identifier.getDisplayName()));
@@ -174,13 +204,15 @@ public class TeamcityTestOutputListener implements TestExecutionListener, Teamci
         serviceMessage.add(name(displayName));
         serviceMessage.add(message(throwable.getMessage()));
         if (throwable instanceof AssertionFailedError assertionFailed) {
-            if (assertionFailed.isActualDefined() || assertionFailed.isExpectedDefined()) {
+            var actual = assertionFailed.getActual();
+            var expected = assertionFailed.getExpected();
+            if (actual != null || expected != null) {
                 serviceMessage.add(type("comparisonFailure"));
-                if (assertionFailed.isActualDefined()) {
-                    serviceMessage.add(actual(assertionFailed.getActual()));
+                if (actual != null) {
+                    serviceMessage.add(actual(actual));
                 }
-                if (assertionFailed.isExpectedDefined()) {
-                    serviceMessage.add(expected(assertionFailed.getExpected()));
+                if (expected != null) {
+                    serviceMessage.add(expected(expected));
                 }
             }
         }
@@ -195,26 +227,89 @@ public class TeamcityTestOutputListener implements TestExecutionListener, Teamci
     @Override
     public void executionFinished(TestIdentifier identifier, TestExecutionResult result) {
         var timestamp = clock.instant();
-        var startedAt = startTime.remove(identifier.getUniqueId());
-        var displayName = identifier.getDisplayName();
-        int nodeId = getNodeId(identifier.getUniqueId());
+        var uniqueId = identifier.getUniqueId();
+        var startedAt = startTime.remove(uniqueId);
+        var hybrid = pendingHybrid.remove(uniqueId);
 
-        if (result.getStatus() == TestExecutionResult.Status.FAILED) {
-            result.getThrowable().ifPresent(throwable -> testFailed(nodeId, displayName, throwable));
+        if (hybrid != null) {
+            // Zero dynamic children registered (empty input or parse failure) -> leaf test
+            emitTestStarted(hybrid);
+            flushPendingEvents(uniqueId);
+            if (result.getStatus() == TestExecutionResult.Status.FAILED) {
+                result.getThrowable().ifPresent(t -> testFailed(getNodeId(uniqueId), hybrid.getDisplayName(), t));
+            }
+            emitTestFinished(hybrid, startedAt, timestamp);
+            return;
         }
 
+        if (identifier.isContainer()) {
+            emitSuiteFinished(identifier, timestamp);
+        } else {
+            if (result.getStatus() == TestExecutionResult.Status.FAILED) {
+                result.getThrowable().ifPresent(t -> testFailed(getNodeId(uniqueId), identifier.getDisplayName(), t));
+            }
+            emitTestFinished(identifier, startedAt, timestamp);
+        }
+    }
+
+    private void emitSuiteStarted(TestIdentifier identifier) {
         var serviceMessage = serviceMessage();
-        serviceMessage.add(identifier.isContainer() ? "testSuiteFinished" : "testFinished");
-        if (identifier.isTest()) {
-            serviceMessage.add(duration(startedAt.until(timestamp).toMillis()));
-        }
-        serviceMessage.add(name(displayName));
-
-        serviceMessage.add(nodeId(nodeId));
+        serviceMessage.add("testSuiteStarted");
+        serviceMessage.add(name(identifier.getDisplayName()));
+        identifier.getSource()
+                .map(this::locationHint)
+                .ifPresent(location -> serviceMessage.add(locationHint(location)));
+        serviceMessage.add(nodeId(identifier));
         parentNodeId(identifier).ifPresent(id -> serviceMessage.add(parentNodeId(id)));
         serviceMessage.add(timestamp(clock.instant()));
-
         println(serviceMessage.toString());
+    }
+
+    private void emitTestStarted(TestIdentifier identifier) {
+        var serviceMessage = serviceMessage();
+        serviceMessage.add("testStarted");
+        serviceMessage.add(name(identifier.getDisplayName()));
+        serviceMessage.add("captureStandardOutput='true'");
+        identifier.getSource()
+                .map(this::locationHint)
+                .ifPresent(location -> serviceMessage.add(locationHint(location)));
+        serviceMessage.add(nodeId(identifier));
+        parentNodeId(identifier).ifPresent(id -> serviceMessage.add(parentNodeId(id)));
+        serviceMessage.add(timestamp(clock.instant()));
+        println(serviceMessage.toString());
+    }
+
+    private void emitSuiteFinished(TestIdentifier identifier, Instant timestamp) {
+        var serviceMessage = serviceMessage();
+        serviceMessage.add("testSuiteFinished");
+        serviceMessage.add(name(identifier.getDisplayName()));
+        serviceMessage.add(nodeId(identifier));
+        parentNodeId(identifier).ifPresent(id -> serviceMessage.add(parentNodeId(id)));
+        serviceMessage.add(timestamp(timestamp));
+        println(serviceMessage.toString());
+    }
+
+    private void emitTestFinished(TestIdentifier identifier, @Nullable Instant startedAt, Instant timestamp) {
+        var duration = startedAt != null ? startedAt.until(timestamp).toMillis() : 0L;
+        var serviceMessage = serviceMessage();
+        serviceMessage.add("testFinished");
+        serviceMessage.add(duration(duration));
+        serviceMessage.add(name(identifier.getDisplayName()));
+        serviceMessage.add(nodeId(identifier));
+        parentNodeId(identifier).ifPresent(id -> serviceMessage.add(parentNodeId(id)));
+        serviceMessage.add(timestamp(timestamp));
+        println(serviceMessage.toString());
+    }
+
+    private void flushPendingEvents(String uniqueId) {
+        var events = pendingEvents.remove(uniqueId);
+        if (events != null) {
+            events.forEach(Runnable::run);
+        }
+    }
+
+    private static boolean isHybrid(TestIdentifier id) {
+        return id.isContainer() && id.isTest();
     }
 
     private Integer getNodeId(String uniqueId) {

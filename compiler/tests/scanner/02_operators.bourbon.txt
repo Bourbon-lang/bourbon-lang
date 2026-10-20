@@ -34,33 +34,33 @@ Operators and delimiters
 
 ---
 ---
-LEFT_PAREN    @ 1
-LEFT_BRACE    @ 3
-LEFT_BRACKET  @ 5
-RIGHT_BRACKET @ 7
-RIGHT_BRACE   @ 9
-RIGHT_PAREN   @11
+LEFT_PAREN    @  1
+LEFT_BRACE    @  3
+LEFT_BRACKET  @  5
+RIGHT_BRACKET @  7
+RIGHT_BRACE   @  9
+RIGHT_PAREN   @ 11
 ---
 ---
 ---
-PLUS       @ 1
-MINUS      @ 3
-STAR       @ 5
-SLASH      @ 7
-PERCENT    @ 9
-CARET      @11
+PLUS    @  1
+MINUS   @  3
+STAR    @  5
+SLASH   @  7
+PERCENT @  9
+CARET   @ 11
 ---
 PLUS_PLUS   @ 1
 MINUS_MINUS @ 4
 STAR_STAR   @ 7
 ---
-PLUS_EQUAL    @ 1
-MINUS_EQUAL   @ 4
-SLASH_EQUAL   @ 7
-STAR_EQUAL    @10
-PERCENT_EQUAL @13
+PLUS_EQUAL    @  1
+MINUS_EQUAL   @  4
+SLASH_EQUAL   @  7
+STAR_EQUAL    @ 10
+PERCENT_EQUAL @ 13
 ---
-EQUAL         @ 1
+EQUAL @ 1
 ---
 ---
 ---
@@ -98,14 +98,14 @@ PIPE_EQUAL      @ 7
 ---
 ---
 ---
-COMMA @ 1
+COMMA     @ 1
 SEMICOLON @ 3
 ---
 BACKTICK @ 1
 ---
 QUESTION @ 1
 ---
-DOT @ 1
+DOT          @ 1
 QUESTION_DOT @ 3
 STAR_DOT     @ 6
 ---
@@ -115,3 +115,6 @@ THIN_ARROW @ 4
 TRIPLE_DOT @ 1
 DOT_DOT    @ 5
 COLON      @ 8
+---
+---
+EOF @ 1

@@ -51,7 +51,7 @@ public interface TeamcityServiceMessageComponents {
         return "locationHint='%s'".formatted(escape(location));
     }
 
-    default CharSequence message(String reason) {
+    default CharSequence message(@Nullable String reason) {
         return "message='%s'".formatted(escape(reason));
     }
 
@@ -64,11 +64,11 @@ public interface TeamcityServiceMessageComponents {
     }
 
     default CharSequence actual(ValueWrapper actual) {
-        return "actual='%s'".formatted(escape(actual.toString()));
+        return "actual='%s'".formatted(escape(actual.getStringRepresentation()));
     }
 
     default CharSequence expected(ValueWrapper expected) {
-        return "expected='%s'".formatted(escape(expected.toString()));
+        return "expected='%s'".formatted(escape(expected.getStringRepresentation()));
     }
 
     default CharSequence duration(long duration) {

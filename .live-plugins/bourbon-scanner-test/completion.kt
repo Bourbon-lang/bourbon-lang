@@ -35,6 +35,27 @@ fun showBourbonAutocomplete(editor: Editor): Boolean {
     val expected = ctx.expectedToken
     val items = mutableListOf<LookupElement>()
 
+    // Check if user is typing a diagnostic assertion (e.g. "error[SYN...", "finding[...", or after "[")
+    val diagPrefixMatch = Regex("^\\s*(finding|error|warning|note|info)?\\[([A-Za-z0-9]*)").find(prefix)
+    if (diagPrefixMatch != null) {
+        for ((codeId, title) in DIAGNOSTIC_CODES) {
+            items.add(
+                createLookup(
+                    codeId,
+                    " ($title)",
+                    "Diagnostic Code",
+                    AllIcons.General.BalloonWarning,
+                    true
+                )
+            )
+        }
+        if (items.isNotEmpty()) {
+            LookupManager.getInstance(currentProject).showLookup(editor, *items.toTypedArray())
+            return true
+        }
+    }
+
+
     if (!trimmedPrefix.contains(' ') && !trimmedPrefix.contains('\t')) {
         if (expected != null) {
             val tail = if (!expected.isDefault && expected.literal != null) " ${expected.lexeme} ${expected.literal} @ ${expected.column}"

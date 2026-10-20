@@ -1,9 +1,9 @@
 package org.bourbon.compiler;
 
+import org.bourbon.compiler.util.Lists;
+
 import java.util.List;
 import java.util.Optional;
-
-import org.bourbon.compiler.util.Lists;
 
 /**
  * A label associates a message with a specific source code span.

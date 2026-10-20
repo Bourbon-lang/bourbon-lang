@@ -5,10 +5,8 @@ import org.bourbon.compiler.SourceSpan;
 import org.bourbon.compiler.Token;
 import org.bourbon.compiler.TokenType;
 import org.bourbon.compiler.diagnostic.code.Catalog;
-import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.Effects;
 import org.bourbon.compiler.literal.NumberLiteral;
-import org.bourbon.compiler.testengine.TestCaseError;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
@@ -44,7 +42,7 @@ public class ScannerTestCaseParserTest {
               --> <VALID_TEST_CASE>:3:4
                 |
               3 | 42 @
-                |    ^ Unexpected symbol
+              ! |    ^ unexpected_symbol
                 |
             COMMA @ 5
             ---
@@ -290,9 +288,9 @@ public class ScannerTestCaseParserTest {
                     expectations.stream()
                             .gather(Gatherers.windowSliding(2))
                             .filter(x -> x.getFirst().startOffset() == x.getLast().startOffset())
-                            .map(x -> () -> assertAll("Token first, then diagnostic",
+                            .map(x -> () -> assertAll("Token first, then finding",
                                     () -> assertInstanceOf(Expectation.ExpectedToken.class, x.getFirst()),
-                                    () -> assertInstanceOf(Expectation.ExpectedDiagnostic.class, x.getLast()))));
+                                    () -> assertInstanceOf(Expectation.ExpectedFinding.class, x.getLast()))));
         }
 
         private static Expectation.@NonNull ExpectedToken expectEof(Source testSource, Source input) {
@@ -300,16 +298,15 @@ public class ScannerTestCaseParserTest {
         }
         private static Expectation.@NonNull ExpectedToken expectEof(SourceSpan testSource, SourceSpan eof) {
             return new Expectation.ExpectedToken(
-                    new Token(EOF, "", null, eof.line(), eof.column(), eof.startOffset(), eof.length()),
-                    testSource);
+                    testSource, new Token(EOF, "", null, eof.line(), eof.column(), eof.startOffset(), eof.length())
+            );
         }
 
         private ScannerTestCase parseTestCase(Source source) {
             var parser = new ScannerTestCaseParser(source);
             return Effects.handle(parser::parseTestCase)
-                    .with(Catalog.Handler.class, Catalog.builder()
-                            .add(DiagnosticCode::standardErrorCodes)
-                            .add(TestCaseError.class)
+                    .with(Catalog.Handler.class, Catalog.compilerErrorCodes()
+                            .add(ScannerTestCaseParserError::scannerParserErrors)
                             .build())
                     .get();
         }
@@ -318,31 +315,5 @@ public class ScannerTestCaseParserTest {
     private static @NonNull Source getSource() {
         return Source.named("<VALID_TEST_CASE>").of(VALID_TEST_CASE);
     }
-
-    private static void assumeStartsWithHeader(String testCase, int separatorLength) {
-        Assumptions.assumeTrue(testCase.startsWith("=".repeat(separatorLength) + '\n'),
-                "Test case starts with header separator of length " + separatorLength);
-    }
-
-    private static void assumeSourceBlockBetweenSeparators(String testCase, int headerSeparatorLength,
-                                                           int sourceBlockStart, int sourceBlockEnd) {
-        var expectedHeaderSeparator = "=".repeat(headerSeparatorLength) + '\n';
-
-        boolean hasHeaderBlockEndSeparatorBeforeStart = testCase.startsWith(expectedHeaderSeparator,
-                sourceBlockStart - expectedHeaderSeparator.length());
-        Assumptions.assumeTrue(hasHeaderBlockEndSeparatorBeforeStart, "Test case source block starts after header " +
-                "separator:\n"
-                + "Expected: " + escape(expectedHeaderSeparator) + "\n"
-                + "Actual:   " + escape(testCase.substring(sourceBlockStart - headerSeparatorLength, sourceBlockEnd)));
-
-        boolean hasAssertionBlockSeparatorAfterEnd = testCase.startsWith("---\n", sourceBlockEnd);
-        Assumptions.assumeTrue(hasAssertionBlockSeparatorAfterEnd, "Test case source block is followed by assertion " +
-                "block separator");
-    }
-
-    private static String escape(String s) {
-        return s.replace("\n", "\\n");
-    }
-
 }
 

@@ -3,7 +3,7 @@ package org.bourbon.compiler.diagnostic;
 import java.util.ArrayList;
 import java.util.List;
 
-/// Composable pipeline for reporting compiler diagnostics through an onion of {@link DiagnosticLayer}s.
+/// Composable pipeline for processing findings from compiler pipeline through an onion of {@link DiagnosticLayer}s.
 public final class DiagnosticPipeline {
 
     private final List<DiagnosticLayer> layers = new ArrayList<>();
@@ -18,8 +18,8 @@ public final class DiagnosticPipeline {
     }
 
     /// Assembles diagnostic pipeline as diagnostic handler
-    public Diagnostic.Handler to(Diagnostic.Handler sink) {
-        Diagnostic.Handler current = sink;
+    public Finding.Handler to(Finding.Handler sink) {
+        Finding.Handler current = sink;
         for (var layer  : layers.reversed()) {
             current = layer.apply(current);
         }

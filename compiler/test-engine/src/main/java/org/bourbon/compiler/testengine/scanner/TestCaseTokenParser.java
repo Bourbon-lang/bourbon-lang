@@ -1,105 +1,36 @@
 package org.bourbon.compiler.testengine.scanner;
 
-import org.bourbon.compiler.Label;
 import org.bourbon.compiler.Source;
 import org.bourbon.compiler.Token;
 import org.bourbon.compiler.TokenType;
-import org.bourbon.compiler.diagnostic.Diagnostic;
+import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.literal.NumberLiteral;
-import org.bourbon.compiler.testengine.TestCaseError;
-import org.bourbon.compiler.testengine.TestInitiationErrors;
+import org.bourbon.compiler.testengine.scanner.Expectation.ExpectedToken;
+import org.bourbon.compiler.testengine.scanner.ScannerTestCaseParserError.ErrorReporter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.TestInstantiationException;
 
-import java.util.List;
-import java.util.Map;
-
-import static java.util.Map.entry;
-import static org.bourbon.compiler.TokenType.*;
-
 public class TestCaseTokenParser {
-
-    private static final Map<TokenType, String> DEFAULT_LEXEMES = Map.<TokenType, String>ofEntries(
-            entry(LEFT_BRACE, "{"),
-            entry(RIGHT_BRACE, "}"),
-            entry(LEFT_PAREN, "("),
-            entry(RIGHT_PAREN, ")"),
-            entry(LEFT_BRACKET, "["),
-            entry(RIGHT_BRACKET, "]"),
-            entry(COMMA, ","),
-            entry(COLON, ":"),
-            entry(SEMICOLON, ";"),
-            entry(BACKTICK, "`"),
-            entry(CARET, "^"),
-            entry(DOT, "."),
-            entry(DOT_DOT, ".."),
-            entry(TRIPLE_DOT, "..."),
-            entry(QUESTION, "?"),
-            entry(QUESTION_DOT, "?."),
-            entry(EQUAL, "="),
-            entry(EQUAL_EQUAL, "=="),
-            entry(TRIPLE_EQUAL, "==="),
-            entry(FAT_ARROW, "=>"),
-            entry(PLUS, "+"),
-            entry(PLUS_PLUS, "++"),
-            entry(PLUS_EQUAL, "+="),
-            entry(MINUS, "-"),
-            entry(MINUS_MINUS, "--"),
-            entry(MINUS_EQUAL, "-="),
-            entry(THIN_ARROW, "->"),
-            entry(STAR, "*"),
-            entry(STAR_STAR, "**"),
-            entry(STAR_DOT, "*."),
-            entry(STAR_EQUAL, "*="),
-            entry(BANG, "!"),
-            entry(BANG_EQUAL, "!="),
-            entry(BANG_EQUAL_EQUAL, "!=="),
-            entry(TILDE, "~"),
-            entry(TILDE_EQUAL, "~="),
-            entry(PIPE, "|"),
-            entry(PIPE_PIPE, "||"),
-            entry(PIPE_EQUAL, "|="),
-            entry(PIPE_PIPE_EQUAL, "||="),
-            entry(LESS, "<"),
-            entry(LESS_EQUAL, "<="),
-            entry(LESS_EQUAL_GREATER, "<=>"),
-            entry(GREATER, ">"),
-            entry(GREATER_EQUAL, ">="),
-            entry(SLASH, "/"),
-            entry(SLASH_EQUAL, "/="),
-            entry(PERCENT, "%"),
-            entry(PERCENT_EQUAL, "%="),
-            entry(AMPERSAND, "&"),
-            entry(AMPERSAND_AMPERSAND, "&&"),
-            entry(AMPERSAND_EQUAL, "&="),
-            entry(AMPERSAND_AMPERSAND_EQUAL, "&&="),
-
-            // Keywords
-
-            // EOF
-            entry(ERROR, ""),
-            entry(EOF, "")
-    );
 
     private final Source source;
     private final int lineNumber;
     private final int lineOffset;
 
-    private final TokenDiagnosticReporter Report;
+    private final Errors report;
 
     private TestCaseTokenParser(Source source, int lineNumber, int lineOffset) {
         this.source = source;
         this.lineNumber = lineNumber;
         this.lineOffset = lineOffset;
 
-        this.Report = new TokenDiagnosticReporter(source);
+        this.report = new Errors(source);
     }
 
-    public static Expectation.@Nullable ExpectedToken parse(Source source, int lineNumber, int lineOffset) {
+    public static @Nullable ExpectedToken parse(Source source, int lineNumber, int lineOffset) {
         return new TestCaseTokenParser(source, lineNumber, lineOffset).parseToken();
     }
 
-    private Expectation.@Nullable ExpectedToken parseToken() {
+    private @Nullable ExpectedToken parseToken() {
         int tokenStart = source.start();
         var type = conumeTokenType();
         if (type == null) {
@@ -108,9 +39,9 @@ public class TestCaseTokenParser {
 
         var lexeme = consumeLexeme();
         if (lexeme == null) {
-            lexeme = DEFAULT_LEXEMES.get(type);
+            lexeme = type.getDefaultLexeme();
             if (lexeme == null) {
-                throw Report.lexemeExpected(type);
+                throw report.lexemeExpected(type);
             }
         }
 
@@ -138,24 +69,24 @@ public class TestCaseTokenParser {
         }
 
         if (c != '\n' && c != '\0') {
-            throw Report.expectedSpanRangeStart();
+            throw report.expectedSpanRangeStart();
         }
 
         var token = new Token(type, lexeme, literal, lineNumber, columnNumber, startOffset, length);
         var span = source.spanAt(tokenStart, source.current() - tokenStart);
-        return new Expectation.ExpectedToken(token, span);
+        return new ExpectedToken(span, token);
     }
 
     private void consumeClosingBracket() {
         if (!source.match(']')) {
-            throw Report.expectedSpanRangeEnd();
+            throw report.expectedSpanRangeEnd();
         }
         source.tokenStart();
     }
 
     private void consumeRangeSeparator() {
         if (!source.match("..")) {
-            throw Report.expectedSpanRangeSeparator();
+            throw report.expectedSpanRangeSeparator();
         }
         source.tokenStart();
     }
@@ -163,14 +94,14 @@ public class TestCaseTokenParser {
     private void consumeAtCharacter() {
         char c = requireNotEnd(skipWhitespace());
         if (c != '@')
-            throw Report.expectedAtSymbol();
+            throw report.expectedAtSymbol();
         source.tokenStart();
     }
 
     private int consumeNumber(String numberRole) {
         char c = requireNotEnd(skipWhitespace());
         if (!isDigit(c))
-            throw Report.numericValueExpected(numberRole);
+            throw report.numericValueExpected(numberRole);
         while (!isAtEnd() && isDigit(source.peek()))
             source.advance();
         String lexeme = source.lexeme();
@@ -241,7 +172,7 @@ public class TestCaseTokenParser {
         if (!Character.isJavaIdentifierStart(c)) {
             while (!isAtEnd() && !isWhitespace())
                 source.advance();
-            throw Report.tokenNameExpected();
+            throw report.tokenNameExpected();
         }
 
         while (!isAtEnd() && Character.isJavaIdentifierPart(source.peek()))
@@ -251,16 +182,16 @@ public class TestCaseTokenParser {
             source.tokenStart();
             return tokenType;
         } catch (IllegalArgumentException e) {
-            throw Report.unrecognizedToken();
+            throw report.unrecognizedToken();
         }
     }
 
     private char requireNotEnd(char c) {
         if (c == '\n')
-            throw Report.unexpectedEndOfLine();
+            throw report.unexpectedEndOfLine();
 
         if (c == '\0')
-            throw Report.unexpectedEndOfInput();
+            throw report.unexpectedEndOfInput();
 
         return c;
     }
@@ -299,11 +230,11 @@ public class TestCaseTokenParser {
             }
 
             if (c == '\n') {
-                throw Report.unexpectedEndOfLine();
+                throw report.unexpectedEndOfLine();
             }
         }
 
-        throw Report.unexpectedEndOfInput();
+        throw report.unexpectedEndOfInput();
     }
 
     private String stripQuotes(String string) {
@@ -336,61 +267,56 @@ public class TestCaseTokenParser {
         };
     }
 
-    private record TokenDiagnosticReporter(Source source) {
+    private record Errors(Source source) implements ErrorReporter {
 
-        TestInstantiationException error(String message, List<Label> labels) {
-            var error = Diagnostic.error(TestCaseError.TestCaseParserError, message, labels);
-            return TestInitiationErrors.toException(error);
+        TestInstantiationException tokenNameExpected() {
+            return error(Advisory.error(TestCaseTokenParserError.InvalidTokenName)
+                    .with(primary("Token type name expected!")));
         }
 
         TestInstantiationException unexpectedEndOfLine() {
-            return error("Failed to parse " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Unexpected end of line")));
+            return error(Advisory.error(ScannerTestCaseParserError.UnexpectedEndOfLine)
+                    .with(primary("Unexpected end of line")));
         }
 
         TestInstantiationException unexpectedEndOfInput() {
-            return error("Failed to parse " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Unexpected end of input")));
+            return error(Advisory.error(ScannerTestCaseParserError.UnexpectedEndOfFile)
+                    .with(primary("Unexpected end of file")));
         }
 
         TestInstantiationException unrecognizedToken() {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Unrecognized token: " + source.lexeme())));
-        }
-
-        TestInstantiationException tokenNameExpected() {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Token name expected!")));
+            return error(Advisory.error(TestCaseTokenParserError.UnrecognisedToken)
+                    .with(primary("Unrecognized token type")));
         }
 
         TestInstantiationException lexemeExpected(TokenType type) {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Expected lexeme for token type " + type)));
+            return error(Advisory.error(TestCaseTokenParserError.MissingLexeme)
+                    .with(primary("%s token assertion requires a lexeme".formatted(type))));
         }
 
         TestInstantiationException numericValueExpected(String numberRole) {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Expected token " + numberRole)));
+            return error(Advisory.error(ScannerTestCaseParserError.NumericValueExpected)
+                    .with(primary("Token %s expected".formatted(numberRole))));
         }
 
         TestInstantiationException expectedAtSymbol() {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Expected '@' separator before column number")));
+            return error(Advisory.error(TestCaseTokenParserError.MissingAtSymbol)
+                    .with(primary("Expected '@' symbol before token location")));
         }
 
         TestInstantiationException expectedSpanRangeStart() {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Expected source span range starting with '[' or end of line")));
+            return error(Advisory.error(TestCaseTokenParserError.InvalidSpanRangeStart)
+                    .with(primary("Span range should start with '['")));
         }
 
         TestInstantiationException expectedSpanRangeSeparator() {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Expected '..' as span range separator")));
+            return error(Advisory.error(TestCaseTokenParserError.InvalidRangeSeparator)
+                    .with(primary("Expected '..' as span range separator")));
         }
 
         TestInstantiationException expectedSpanRangeEnd() {
-            return error("Failed to parse token in " + source.name(), List.of(
-                    Label.primaryOf(source.currentSpan(), "Expected closing bracket ']' to complete the source range")));
+            return error(Advisory.error(TestCaseTokenParserError.InvalidSpanRangeEnd)
+                    .with(primary("Missing closing bracket ']'")));
         }
     }
 }

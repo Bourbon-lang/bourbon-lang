@@ -28,10 +28,13 @@ import static java.util.stream.Collectors.joining;
 
 public final class ScannerTestDiscovery implements PhasedTestDiscovery {
 
-    @Override public TestDescriptor discover(EngineDiscoveryRequest discoveryRequest, UniqueId engineId) {
+    @Override
+    public TestDescriptor discover(EngineDiscoveryRequest discoveryRequest, UniqueId engineId) {
         var logger = LoggerFactory.getLogger(ScannerTestDiscovery.class);
         var phaseId = PhaseTestDescriptor.phase(engineId, PhaseTestDescriptor.SCANNER_PHASE_ID);
-        var phaseDescriptor = new PhaseTestDescriptor(phaseId);
+        var phaseDescriptor = new PhaseTestDescriptor(phaseId,
+                context -> context.withCatalog(
+                        b -> b.add(ScannerTestCaseParserError::scannerParserErrors)));
 
         var uniqueIdSelectors = discoveryRequest.getSelectorsByType(UniqueIdSelector.class);
         if (!uniqueIdSelectors.isEmpty()) {
@@ -147,7 +150,8 @@ public final class ScannerTestDiscovery implements PhasedTestDiscovery {
         if (lastSlashIndex == -1) return false;
         int segmentStart = name.lastIndexOf('/', lastSlashIndex - 1) + 1;
         var segmentName = name.substring(segmentStart, lastSlashIndex);
-        return segmentName.equals("scanner") && (name.endsWith(".bourbon.txt") || name.endsWith(".bourbon.txt.disabled"));
+        return segmentName.equals("scanner") && (name.endsWith(".bourbon.txt") || name.endsWith(".bourbon.txt" +
+                ".disabled"));
     }
 
     private TestDescriptor createDescriptorForFile(UniqueId phaseId, File file) {
@@ -186,7 +190,8 @@ public final class ScannerTestDiscovery implements PhasedTestDiscovery {
         return Optional.empty();
     }
 
-    private static Optional<ScannerTestCaseDescriptor> toScannerTestCaseDescriptor(UniqueId uniqueId, String resourceName) {
+    private static Optional<ScannerTestCaseDescriptor> toScannerTestCaseDescriptor(UniqueId uniqueId,
+                                                                                   String resourceName) {
         var cl = Thread.currentThread().getContextClassLoader();
 
         return Stream.of(resourceName, resourceName + ".disabled")

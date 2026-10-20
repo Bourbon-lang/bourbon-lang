@@ -378,7 +378,7 @@ flowchart TD
 
 === Pipeline Responsibilities
 
-1. *Compiler Phases (`Diagnostic`)*: Emits raw compiler facts (syntax violations, broken invariants) via the ambient `@Effect Diagnostic.Handler`. Diagnostics carry unformatted spans, severity, codes, and messages.
+1. *Compiler Phases (`Finding`)*: Emits raw compiler facts (syntax violations, broken invariants) via the ambient `@Effect Diagnostic.Handler`. Diagnostics carry unformatted spans, severity, codes, and messages.
 2. *Onion Layers (`DiagnosticPipeline`, `DiagnosticLayer`)*: Composable middleware (e.g. `DiagnosticLayer.validating()`) that checks codes against the `Catalog`, transforming unregistered codes into `CompilerBug` errors.
 3. *Consultant Bridge (`Consultant`)*: A `Diagnostic.Handler` sink that adapts factual `Diagnostic`s into structured `Advisory` presentation models and submits them via `@Effect Advisory.Handler`.
 4. *Geometry & Layout (`AdvisoryLayout`)*: Resolves source files by name, calculates gutter widths and line number padding, aligns underlines with source columns, and decomposes lines into semantic `Part` tokens passed to `AdvisoryConsole.println(Part... parts)`.

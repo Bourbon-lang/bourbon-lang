@@ -1,7 +1,7 @@
 package org.bourbon.compiler.testengine.scanner;
 
 import org.bourbon.compiler.Token;
-import org.bourbon.compiler.diagnostic.Diagnostic;
+import org.bourbon.compiler.diagnostic.Finding;
 
 public sealed interface Actual {
     int startOffset();
@@ -11,8 +11,8 @@ public sealed interface Actual {
         return new ActualToken(token);
     }
 
-    static ActualDiagnostic of(Diagnostic diagnostic) {
-        return new ActualDiagnostic(diagnostic);
+    static ActualFinding of(Finding diagnostic) {
+        return new ActualFinding(diagnostic);
     }
 
     record ActualToken(Token token) implements Actual {
@@ -27,15 +27,15 @@ public sealed interface Actual {
         }
     }
 
-    record ActualDiagnostic(Diagnostic diagnostic) implements Actual {
+    record ActualFinding(Finding finding) implements Actual {
         @Override
         public int startOffset() {
-            return Helper.of(diagnostic()).startOffset();
+            return finding.requirePrimary().startOffset();
         }
 
         @Override
         public int line() {
-            return Helper.of(diagnostic()).line();
+            return finding.requirePrimary().line();
         }
     }
 }

@@ -13,7 +13,7 @@ To keep compiler phases pure, modular, and portable across backends (JVM, LSP, h
 
 == Core Philosophy: Findings vs. Advisories
 
-In traditional compilers and tooling, the term _"Diagnostic"_ is heavily overloaded: it refers simultaneously to low-level syntax errors encountered by a scanner, structured metadata emitted to an IDE (like LSP `Diagnostic`), and ANSI-colored character grids printed in a terminal.
+In traditional compilers and tooling, the term _"Diagnostic"_ is heavily overloaded: it refers simultaneously to low-level syntax errors encountered by a scanner, structured metadata emitted to an IDE (like LSP `Finding`), and ANSI-colored character grids printed in a terminal.
 
 Bourbon removes this ambiguity by splitting error processing into two distinct tiers:
 

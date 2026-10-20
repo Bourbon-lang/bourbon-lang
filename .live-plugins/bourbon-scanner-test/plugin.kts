@@ -1,4 +1,6 @@
 // depends-on-plugin LivePlugin
+// depends-on-library $PROJECT_DIR/bazel-bin/compiler/core/libcore.jar
+// depends-on-library $PROJECT_DIR/bazel-bin/compiler/test-engine/libtest_engine.jar
 
 import com.intellij.codeInsight.intention.IntentionManager
 import com.intellij.execution.ExecutionListener
@@ -248,8 +250,10 @@ fun init() {
     Disposer.register(pluginDisposable) {
         for (ed in editorFactory.allEditors) {
             hideStickySourceHeader(ed)
-            val markupModel = ed.markupModel
-            markupModel.allHighlighters.filter { it.getUserData(FAILURE_HIGHLIGHTER_KEY) == true }.forEach {
+            markupModel.allHighlighters.filter {
+                it.getUserData(FAILURE_HIGHLIGHTER_KEY) == true ||
+                it.getUserData(PARSER_DIAGNOSTIC_HIGHLIGHTER_KEY) == true
+            }.forEach {
                 markupModel.removeHighlighter(it)
             }
         }

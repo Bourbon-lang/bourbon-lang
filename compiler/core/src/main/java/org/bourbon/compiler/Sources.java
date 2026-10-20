@@ -6,6 +6,10 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
+
+import static java.util.function.Function.identity;
+import static java.util.stream.Collectors.toMap;
 
 @Effect
 public final class Sources {
@@ -14,6 +18,11 @@ public final class Sources {
     public interface Handler {
         void put(Source source);
         @Nullable Source get(String name);
+        Stream<Source> all();
+    }
+
+    public static void put(Source source) {
+        Effects.get(Handler.class).put(source);
     }
 
     public static @Nullable Source get(String sourceName) {
@@ -42,6 +51,11 @@ public final class Sources {
         return new SourcesHandler();
     }
 
+    public static Sources.Handler of(Sources.Handler sources) {
+        var map = sources.all().collect(toMap(Source::name, identity()));
+        return new SourcesHandler(map);
+    }
+
     private record SourcesHandler(Map<String, Source> sources) implements Sources.Handler {
         public SourcesHandler() {
             this(new ConcurrentHashMap<>());
@@ -55,6 +69,11 @@ public final class Sources {
         @Override
         public @Nullable Source get(String name) {
             return sources.get(name);
+        }
+
+        @Override
+        public Stream<Source> all() {
+            return sources.values().stream();
         }
     }
 }

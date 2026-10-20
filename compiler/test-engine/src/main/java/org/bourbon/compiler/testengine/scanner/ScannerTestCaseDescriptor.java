@@ -1,273 +1,277 @@
 package org.bourbon.compiler.testengine.scanner;
 
-import org.bourbon.compiler.*;
+import org.bourbon.compiler.Scanner;
+import org.bourbon.compiler.Source;
+import org.bourbon.compiler.Sources;
+import org.bourbon.compiler.Token;
 import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.advisory.AdvisoryConsole;
 import org.bourbon.compiler.advisory.AdvisoryLayout;
 import org.bourbon.compiler.advisory.AsciiAdvisoryConsole;
-import org.bourbon.compiler.diagnostic.Consultant;
-import org.bourbon.compiler.diagnostic.Diagnostic;
+import org.bourbon.compiler.consultant.Consultant;
+import org.bourbon.compiler.diagnostic.CompilerPhase;
 import org.bourbon.compiler.diagnostic.DiagnosticLayer;
 import org.bourbon.compiler.diagnostic.DiagnosticPipeline;
+import org.bourbon.compiler.diagnostic.Finding;
+import org.bourbon.compiler.diagnostic.code.Catalog;
 import org.bourbon.compiler.effects.Effects;
-import org.bourbon.compiler.testengine.BourbonEngineExecutionContext;
-import org.bourbon.compiler.testengine.scanner.Expectation.ExpectedDiagnostic;
+import org.bourbon.compiler.effects.io.PrintWriter;
+import org.bourbon.compiler.effects.io.Stderr;
+import org.bourbon.compiler.effects.io.Stdout;
+import org.bourbon.compiler.testengine.BourbonContext;
+import org.bourbon.compiler.testengine.scanner.Expectation.ExpectedFinding;
 import org.bourbon.compiler.testengine.scanner.Expectation.ExpectedToken;
 import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion;
-import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.CompareDiagnostic;
+import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.CompareFinding;
 import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.CompareToken;
 import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.Missing;
 import org.bourbon.compiler.testengine.scanner.ScannerAssertions.ScannerAssertion.Unexpected;
 import org.bourbon.compiler.util.Exceptions;
-import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.extension.TestInstantiationException;
-import org.junit.platform.engine.EngineExecutionListener;
+import org.junit.platform.commons.JUnitException;
 import org.junit.platform.engine.TestSource;
 import org.junit.platform.engine.UniqueId;
 import org.junit.platform.engine.support.descriptor.*;
 import org.junit.platform.engine.support.hierarchical.Node;
 
-import java.io.FileInputStream;
-import java.io.IOException;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
-public class ScannerTestCaseDescriptor extends AbstractTestDescriptor implements Node<BourbonEngineExecutionContext> {
-
-    private @Nullable ScannerTestCase testCase = null;
+public class ScannerTestCaseDescriptor extends AbstractTestDescriptor implements Node<BourbonContext> {
 
     public ScannerTestCaseDescriptor(UniqueId uniqueId, TestSource source) {
         super(uniqueId, asDisplayName(source), source);
     }
 
-    @Override public Type getType() {
+    @Override
+    public Type getType() {
         return Type.CONTAINER_AND_TEST;
     }
 
-    @Override public SkipResult shouldBeSkipped(BourbonEngineExecutionContext context) {
+    @Override
+    public ExecutionMode getExecutionMode() {
+        return ExecutionMode.SAME_THREAD;
+    }
+
+    @Override
+    public SkipResult shouldBeSkipped(BourbonContext context) {
         if (isDisabled()) {
-            return SkipResult.skip("Test case has been disabled with .disabled filename extension");
+            return SkipResult.skip("Test case has been disabled with .disabled file extension");
         }
         return SkipResult.doNotSkip();
     }
 
     @Override
-    public BourbonEngineExecutionContext prepare(BourbonEngineExecutionContext context) {
-        if (!isDisabled()) {
-            var listener = context.executionRequest().getEngineExecutionListener();
-            var reportEntry = context.run(this::compileTestCase);
-            listener.reportingEntryPublished(this, reportEntry);
-        }
-        return context;
-    }
+    public void around(BourbonContext context, Invocation<BourbonContext> invocation) {
+        var stdoutBytes = new ByteArrayOutputStream();
+        var stderrBytes = new ByteArrayOutputStream();
+        var stdoutStream = new PrintStream(stdoutBytes, true, StandardCharsets.UTF_8);
+        var stderrStream = new PrintStream(stderrBytes, true, StandardCharsets.UTF_8);
 
-    @Override public BourbonEngineExecutionContext execute(BourbonEngineExecutionContext context, DynamicTestExecutor dynamicTestExecutor) {
-        var listener = context.executionRequest().getEngineExecutionListener();
-        var reportEntry = context.run(() -> executeTestCase(context, dynamicTestExecutor));
-        listener.reportingEntryPublished(this, reportEntry);
-        return context;
-    }
-
-    private void compileTestCase() {
-        getSource().ifPresent(this::compileTestCase);
-    }
-
-    private void compileTestCase(TestSource testSource) {
         try {
-            var source = loadTestSource(testSource);
-            var sources = Sources.of(source);
-            var parser = new ScannerTestCaseParser(source);
-            var testCase = Effects.handle(parser::parseTestCase)
-                    .with(Diagnostic.Handler.class, DiagnosticPipeline.of()
-                            .layer(DiagnosticLayer.validating())
-                            .to(new Consultant()))
+            Effects.handle(() -> sneakyInvoke(context, invocation))
+                    .with(Catalog.Handler.class, context.buildCatalog())
+                    .with(Stdout.Handler.class, Stdout.of(stdoutStream))
+                    .with(Stderr.Handler.class, Stderr.of(stderrStream))
+                    .with(PrintWriter.Handler.class, Stderr.of(stderrStream))
                     .with(Advisory.Handler.class, new AdvisoryLayout())
-                    .with(Sources.Handler.class, sources)
+                    .with(Sources.Handler.class, context.sources())
                     .with(AdvisoryConsole.Handler.class, new AsciiAdvisoryConsole())
-                    .get();
-
-            storeTestCase(testCase);
-        } catch (Throwable t) {
-            throw new TestInstantiationException("Failed to compile the test case", t);
+                    .call();
+        } finally {
+            context.publishOutput(this, stdoutBytes, stderrBytes);
         }
     }
 
-    private void executeTestCase(BourbonEngineExecutionContext context, DynamicTestExecutor dynamicTestExecutor) {
+    private void sneakyInvoke(BourbonContext context, Invocation<BourbonContext> invocation) {
         try {
-            tryExecuteTestCase(context, dynamicTestExecutor);
-        } catch (InterruptedException e) {
+            invocation.invoke(context);
+        } catch (Exception e) {
             throw Exceptions.sneakyThrow(e);
         }
     }
 
-    private void tryExecuteTestCase(BourbonEngineExecutionContext context, DynamicTestExecutor dynamicTestExecutor) throws InterruptedException {
-        new ScannerTestCaseExecutor(context, dynamicTestExecutor).executeTestCase();
+    @Override
+    public BourbonContext execute(BourbonContext context, DynamicTestExecutor dynamicTestExecutor) throws Exception {
+        var generateAssertions = context.configuration().generateAssertions();
+        var testSource = requireTestSource();
+        var testCase = parseTestCase(testSource, generateAssertions);
+        var actuals = scanInput(testCase.input());
+
+        if (generateAssertions) {
+            generateTestCase(testSource, testCase, actuals);
+            return context;
+        }
+
+        var assertions = createAssertions(testSource, testCase, actuals);
+        for (var assertion : assertions) {
+            addChild(assertion);
+            dynamicTestExecutor.execute(assertion);
+        }
+        dynamicTestExecutor.awaitFinished();
+        return context;
     }
 
-    class ScannerTestCaseExecutor {
-        private final DynamicTestExecutor dynamicTestExecutor;
-        private final EngineExecutionListener listener;
-        private final ScannerTestCase testCase;
-        private final TestSource testSource;
+    private void generateTestCase(TestSource testSource, ScannerTestCase testCase, List<Actual> actuals) {
+        var displayName = testCase.displayName().trim();
+        var input = (CharSequence) testCase.input();
+        writeTestSource(testSource, out -> {
+            var separator = "=".repeat(displayName.length());
+            out.println(separator);
+            out.println(displayName);
+            out.println(separator);
 
-        ScannerTestCaseExecutor(BourbonEngineExecutionContext context, DynamicTestExecutor dynamicTestExecutor) {
-            this.dynamicTestExecutor = dynamicTestExecutor;
-            this.listener = context.executionRequest().getEngineExecutionListener();
-            this.testCase = requireTestCase();
-            this.testSource = requireTestSource();
-        }
+            out.print(input); // This already includes newline
 
-        public void executeTestCase() throws InterruptedException {
-            var source = testCase.input();
-            var actualDiagnostics = new ArrayList<Diagnostic>();
-            var actualTokens = scanTokens(source, actualDiagnostics);
+            out.println("---");
+            var assertions = TestCaseAssertionGenerator.generateAssertions(actuals);
+            out.println(assertions);
+        });
+    }
 
-            var actuals = mergeActuals(actualTokens, actualDiagnostics);
-            var assertions = createAssertions(actuals);
+    private static ScannerTestCase parseTestCase(TestSource testSource, boolean skipExpectations) {
+        var source = loadTestSource(testSource);
+        var parser = new ScannerTestCaseParser(source, skipExpectations);
+        return Effects.handle(parser::parseTestCase)
+                .with(Sources.Handler.class, Sources.of(source))
+                .get();
+    }
 
-            assertions.forEach(this::execute);
-            dynamicTestExecutor.awaitFinished();
-        }
-
-        private static List<Token> scanTokens(Source source, ArrayList<Diagnostic> actualDiagnostics) {
-            return Effects.handle(() -> Scanner.scanTokens(source))
-                    .with(Diagnostic.Handler.class, DiagnosticPipeline.of()
+    private static List<Actual> scanInput(Source input) {
+        var actualDiagnostics = new ArrayList<Finding>();
+        List<Token> actualTokens;
+        try (var consultant = new Consultant()) {
+            Sources.put(input);
+            actualTokens = Effects.handle(() -> Scanner.scanTokens(input))
+                    .with(Finding.Handler.class, DiagnosticPipeline.of()
                             .layer(DiagnosticLayer.validating())
-                            .layer(DiagnosticLayer.teeing(new Consultant()))
-                            .to(actualDiagnostics::add))
-                    .with(Sources.Handler.class, Sources.of(source))
-                    .with(Advisory.Handler.class, new AdvisoryLayout())
-                    .with(AdvisoryConsole.Handler.class, new AsciiAdvisoryConsole())
+                            .layer(DiagnosticLayer.teeing(consultant))
+                            .to(actualDiagnostics::addLast))
                     .get();
+            consultant.report(CompilerPhase.ScannerFinished.on(input));
         }
+        return mergeActuals(actualTokens, actualDiagnostics);
+    }
 
-        private void execute(ScannerAssertionDescriptor descriptor) {
-            dynamicTestExecutor.execute(descriptor, listener);
-        }
+    private List<ScannerAssertionDescriptor> createAssertions(TestSource testSource, ScannerTestCase testCase, List<Actual> actuals) {
+        var index = new AtomicInteger(0);
+        var parentId = getUniqueId();
 
-        private List<ScannerAssertionDescriptor> createAssertions(List<Actual> actuals) {
-            var expectations = testCase.expectations();
-            var index = new AtomicInteger(0);
-            var parentId = getUniqueId();
-
-            return ScannerAssertions.assertScannerResultsEquals(testCase, expectations, actuals).stream()
-                    .map(executable -> {
-                        int n = index.getAndIncrement();
-                        return new ScannerAssertionDescriptor(
-                                parentId.append("assertion", String.valueOf(n)),
-                                executable.getName(),
-                                withPosition(executable),
-                                executable
-                        );
-                    })
-                    .peek(this::addChild)
-                    .toList();
-        }
-
-        private void addChild(ScannerAssertionDescriptor descriptor) {
-            ScannerTestCaseDescriptor.this.addChild(descriptor);
-        }
-
-        private TestSource withPosition(ScannerAssertion executable) {
-            return switch (testSource) {
-                case FileSource file -> withPosition(file, executable);
-                default -> testSource;
-            };
-        }
-
-        private TestSource withPosition(FileSource fileSource, ScannerAssertion executable) {
-            return switch (executable) {
-                case CompareToken(var expected, var _) -> fileSource.withPosition(filePostionOf(expected));
-                case CompareDiagnostic(var expected, var _) -> fileSource.withPosition(filePostionOf(expected));
-                case Missing(var expected) -> fileSource.withPosition(filePostionOf(expected));
-                case Unexpected(var actual) -> fileSource.withPosition(filePositionOf(actual));
-            };
-        }
-
-        private FilePosition filePositionOf(Actual actual) {
-            return switch (actual) {
-                case Actual.ActualToken(var token) -> filePositionOf(token);
-                case Actual.ActualDiagnostic(var diagnostic) -> filePositionOf(diagnostic);
-            };
-        }
-
-        private FilePosition filePostionOf(Expectation expectation) {
-            return switch (expectation) {
-                case ExpectedDiagnostic(var _, var span) -> filePositionOf(span);
-                case ExpectedToken(var _, var span) -> filePositionOf(span);
-            };
-        }
-
-        private static FilePosition filePositionOf(SourceSpan span) {
-            return FilePosition.from(span.line(), span.column());
-        }
-
-        private static FilePosition filePositionOf(Token unexpectedToken) {
-            return FilePosition.from(unexpectedToken.line() + 3, unexpectedToken.column());
-        }
-        private static FilePosition filePositionOf(Diagnostic unexpectedDiagnostic) {
-            var diagnostic = Helper.of(unexpectedDiagnostic);
-            return FilePosition.from(diagnostic.line() + 3, diagnostic.column());
-        }
+        return ScannerAssertions.assertScannerResultsEquals(testCase, testCase.expectations(), actuals).stream()
+                .map(assertion -> new ScannerAssertionDescriptor(
+                        parentId.append("assertion", String.valueOf(index.getAndIncrement())),
+                        assertion.getName(),
+                        withPosition(testSource, assertion),
+                        assertion
+                ))
+                .toList();
     }
 
     private TestSource requireTestSource() {
-        return getSource().orElseThrow(() -> new TestInstantiationException("No test source provided"));
+        return getSource().orElseThrow(() -> new JUnitException("No test source provided for " + getUniqueId()));
     }
 
-    private List<Actual> mergeActuals(List<Token> actualTokens, ArrayList<Diagnostic> actualDiagnostics) {
-        var it =  actualTokens.listIterator();
-        var id = actualDiagnostics.listIterator();
-
-        var actuals = new ArrayList<Actual>(actualTokens.size() + actualDiagnostics.size());
-        while (it.hasNext() && id.hasNext()) {
-            var token = Actual.of(it.next());
-            var diagnostic = Actual.of(id.next());
-            if (token.startOffset() < diagnostic.startOffset()) {
-                actuals.add(token);
-                id.previous();
-            } else if (diagnostic.startOffset() < token.startOffset()) {
-                actuals.add(diagnostic);
-                it.previous();
-            } else {
-                actuals.add(token);
-                actuals.add(diagnostic);
-            }
-        }
-
-        it.forEachRemaining(t -> actuals.add(Actual.of(t)));
-        id.forEachRemaining(d -> actuals.add(Actual.of(d)));
-
-        return actuals;
-    }
-
-    private void storeTestCase(ScannerTestCase testCase) {
-        ScannerTestCaseDescriptor.this.testCase = testCase;
-    }
-
-    private ScannerTestCase requireTestCase() {
-        if (testCase == null) {
-            throw new IllegalStateException("Test case has not been compiled yet!");
-        }
-
-        return testCase;
-    }
-
-    private static Source loadTestSource(TestSource fileSource) {
+    private static Source loadTestSource(TestSource testSource) {
         try {
-            return switch (fileSource) {
+            return switch (testSource) {
                 case FileSource f -> {
-                    try (FileInputStream stream = new FileInputStream(f.getFile())) {
+                    try (var stream = new FileInputStream(f.getFile())) {
                         yield Source.named(f.getFile().getName()).of(Source.Content.read(stream));
                     }
                 }
+                case ClasspathResourceSource cp -> {
+                    var name = cp.getClasspathResourceName();
+                    try (var stream = Thread.currentThread().getContextClassLoader().getResourceAsStream(name)) {
+                        if (stream == null) {
+                            throw new JUnitException("Classpath resource not found: " + name);
+                        }
+                        yield Source.named(name).of(Source.Content.read(stream));
+                    }
+                }
                 case UriSource u -> Source.of(u.getUri());
-                default -> throw new IllegalStateException("Unexpected test source " + fileSource);
+                default -> throw new JUnitException("Unexpected test source: " + testSource);
             };
         } catch (IOException e) {
             throw Exceptions.sneakyThrow(e);
         }
+    }
+
+    private void writeTestSource(TestSource testSource, Consumer<java.io.PrintWriter> output) {
+        try {
+            switch (testSource) {
+                case FileSource f -> {
+                    var file = f.getFile();
+                    try (var out = new FileOutputStream(file);
+                         var writer = new java.io.PrintWriter(out)) {
+                        output.accept(writer);
+                    }
+                }
+                default -> throw new JUnitException("Cannot generate tests for source: " + testSource);
+            }
+        } catch (IOException e) {
+            throw Exceptions.sneakyThrow(e);
+        }
+    }
+
+    private static List<Actual> mergeActuals(List<Token> actualTokens, List<Finding> actualDiagnostics) {
+        var ti = actualTokens.listIterator();
+        var fi = actualDiagnostics.listIterator();
+
+        var actuals = new ArrayList<Actual>(actualTokens.size() + actualDiagnostics.size());
+        while (ti.hasNext() && fi.hasNext()) {
+            var token = Actual.of(ti.next());
+            var finding = Actual.of(fi.next());
+            if (token.startOffset() < finding.startOffset()) {
+                actuals.addLast(token);
+                fi.previous();
+            } else if (finding.startOffset() < token.startOffset()) {
+                actuals.addLast(finding);
+                ti.previous();
+            } else {
+                actuals.addLast(token);
+                actuals.addLast(finding);
+            }
+        }
+
+        ti.forEachRemaining(t -> actuals.addLast(Actual.of(t)));
+        fi.forEachRemaining(f -> actuals.addLast(Actual.of(f)));
+        return actuals;
+    }
+
+    private static TestSource withPosition(TestSource testSource, ScannerAssertion assertion) {
+        return switch (testSource) {
+            case FileSource file -> file.withPosition(positionOf(assertion));
+            default -> testSource;
+        };
+    }
+
+    private static FilePosition positionOf(ScannerAssertion assertion) {
+        return switch (assertion) {
+            case CompareToken(var expected, var _) -> positionOf(expected);
+            case CompareFinding(var expected, var _) -> positionOf(expected);
+            case Missing(var expected) -> positionOf(expected);
+            case Unexpected(var actual) -> positionOf(actual);
+        };
+    }
+
+    private static FilePosition positionOf(Expectation expectation) {
+        return switch (expectation) {
+            case ExpectedFinding(var span, var _) -> FilePosition.from(span.line(), span.column());
+            case ExpectedToken(var span, var _) -> FilePosition.from(span.line(), span.column());
+        };
+    }
+
+    private static FilePosition positionOf(Actual actual) {
+        return switch (actual) {
+            case Actual.ActualToken(var token) -> FilePosition.from(token.line() + 3, token.column());
+            case Actual.ActualFinding(var finding) -> {
+                var f = Helper.of(finding);
+                yield FilePosition.from(f.line() + 3, f.column());
+            }
+        };
     }
 
     public boolean isDisabled() {
@@ -280,7 +284,7 @@ public class ScannerTestCaseDescriptor extends AbstractTestDescriptor implements
     private static String asDisplayName(TestSource source) {
         var sourceName = getSourceName(source);
         var startIndex = sourceName.lastIndexOf('/') + 1;
-        var endIndex = sourceName.indexOf('.',  startIndex);
+        var endIndex = sourceName.indexOf('.', startIndex);
         return sourceName.substring(startIndex, endIndex < 0 ? sourceName.length() : endIndex);
     }
 

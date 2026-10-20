@@ -160,4 +160,4 @@ Catalog.builder()
 ----
 
 3. **Verify with Pipeline Tests**:
-Run `bazel --batch test //:test`. If your pass emits a code not registered in the catalog mounted by `BourbonEngineExecutionContext` or `ReplCommand`, the validating layer will trigger `CompilerBug` and your test will fail immediately with the registration diff.
+Run `bazel --batch test //:test`. If your pass emits a code not registered in the catalog mounted by `XXX` or `ReplCommand`, the validating layer will trigger `CompilerBug` and your test will fail immediately with the registration diff.

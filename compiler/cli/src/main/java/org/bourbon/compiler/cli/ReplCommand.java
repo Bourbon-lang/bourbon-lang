@@ -5,12 +5,11 @@ import org.bourbon.compiler.Source;
 import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.advisory.AdvisoryConsole;
 import org.bourbon.compiler.advisory.AdvisoryLayout;
-import org.bourbon.compiler.diagnostic.Consultant;
-import org.bourbon.compiler.diagnostic.Diagnostic;
+import org.bourbon.compiler.consultant.Consultant;
 import org.bourbon.compiler.diagnostic.DiagnosticLayer;
 import org.bourbon.compiler.diagnostic.DiagnosticPipeline;
+import org.bourbon.compiler.diagnostic.Finding;
 import org.bourbon.compiler.diagnostic.code.Catalog;
-import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.Effects;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
@@ -80,21 +79,21 @@ public final class ReplCommand implements Callable<Integer> {
 
                 var source = Source.of(line);
 
-                var tokens = Effects.handle(() -> Scanner.scanTokens(source))
-                        .with(Catalog.Handler.class, Catalog.builder()
-                                .add(DiagnosticCode::standardErrorCodes)
-                                .build())
-                        .with(Diagnostic.Handler.class, DiagnosticPipeline.of()
-                                .layer(DiagnosticLayer.validating())
-                                .to(new Consultant()))
-                        .with(Advisory.Handler.class, new AdvisoryLayout())
-                        .with(AdvisoryConsole.Handler.class, new AnsiAdvisoryConsole(NerdFont))
-                        .with(Terminal.Handler.class, Terminal.of(terminal))
-                        .get();
+                try (var consultant = new Consultant()) {
+                    var tokens = Effects.handle(() -> Scanner.scanTokens(source))
+                            .with(Catalog.Handler.class, Catalog.compilerErrorCodes().build())
+                            .with(Finding.Handler.class, DiagnosticPipeline.of()
+                                    .layer(DiagnosticLayer.validating())
+                                    .to(consultant))
+                            .with(Advisory.Handler.class, new AdvisoryLayout())
+                            .with(AdvisoryConsole.Handler.class, new AnsiAdvisoryConsole(NerdFont))
+                            .with(Terminal.Handler.class, Terminal.of(terminal))
+                            .get();
 
-                // Echo back for now
-                for (var token : tokens) {
-                    terminal.writer().println(token);
+                    // Echo back for now
+                    for (var token : tokens) {
+                        terminal.writer().println(token);
+                    }
                 }
 
                 terminal.flush();

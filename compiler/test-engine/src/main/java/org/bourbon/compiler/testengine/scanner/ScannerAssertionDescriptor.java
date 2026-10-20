@@ -1,6 +1,6 @@
 package org.bourbon.compiler.testengine.scanner;
 
-import org.bourbon.compiler.testengine.BourbonEngineExecutionContext;
+import org.bourbon.compiler.testengine.BourbonContext;
 import org.bourbon.compiler.util.Exceptions;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.platform.engine.TestSource;
@@ -9,7 +9,7 @@ import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor;
 import org.junit.platform.engine.support.hierarchical.Node;
 
 public class ScannerAssertionDescriptor extends AbstractTestDescriptor
-        implements Node<BourbonEngineExecutionContext> {
+        implements Node<BourbonContext> {
 
     private final Executable assertion;
 
@@ -30,7 +30,7 @@ public class ScannerAssertionDescriptor extends AbstractTestDescriptor
     }
 
     @Override
-    public BourbonEngineExecutionContext execute(BourbonEngineExecutionContext context, DynamicTestExecutor dynamicTestExecutor) throws Exception {
+    public BourbonContext execute(BourbonContext context, DynamicTestExecutor dynamicTestExecutor) throws Exception {
         try {
             assertion.execute();
         } catch (Throwable t) {

@@ -1,6 +1,7 @@
 module bourbon.compiler {
 
     requires org.jspecify;
+    requires java.management;
 
     exports org.bourbon.compiler;
 
@@ -10,6 +11,7 @@ module bourbon.compiler {
     exports org.bourbon.compiler.diagnostic;
     exports org.bourbon.compiler.diagnostic.code;
     exports org.bourbon.compiler.advisory;
+    exports org.bourbon.compiler.consultant;
 
     uses org.bourbon.compiler.effects.EffectsProvider;
     provides org.bourbon.compiler.effects.EffectsProvider

@@ -156,8 +156,8 @@ fun renderBourbonTest(editor: Editor) {
                 continue
             }
 
-            // Diagnostic errors / warnings / notes
-            val diagMatch = Regex("^\\s*(error|warning|note|info)(\\[[A-Za-z0-9]+\\])?(:)(.*)$").find(line)
+            // Diagnostic errors / warnings / notes / findings
+            val diagMatch = Regex("^\\s*(finding|error|warning|note|info)(\\[[A-Za-z0-9]+\\])?(:)(.*)$").find(line)
             if (diagMatch != null) {
                 activeDiagDocLines.clear()
                 activeDiagDocLines.add(lineIdx)
@@ -165,7 +165,7 @@ fun renderBourbonTest(editor: Editor) {
                 val severityGroup = diagMatch.groups[1]!!
                 val severity = severityGroup.value
                 val sevColor = when (severity) {
-                    "error" -> errorColor
+                    "finding", "error" -> errorColor
                     "warning" -> warningColor
                     else -> noteColor
                 }
@@ -187,6 +187,8 @@ fun renderBourbonTest(editor: Editor) {
                     val cStart = startOffset + codeGroup.range.first
                     val cEnd = startOffset + codeGroup.range.last + 1
                     val cAttr = TextAttributes(arrowColor, null, null, null, Font.BOLD)
+                    val rawCode = codeGroup.value.removeSurrounding("[", "]")
+                    val matchedTitle = DIAGNOSTIC_CODES.firstOrNull { it.first == rawCode }?.second
                     val hCode = markupModel.addRangeHighlighter(
                         cStart,
                         cEnd,
@@ -194,6 +196,9 @@ fun renderBourbonTest(editor: Editor) {
                         cAttr,
                         HighlighterTargetArea.EXACT_RANGE
                     )
+                    if (matchedTitle != null) {
+                        hCode.errorStripeTooltip = "Diagnostic Code $rawCode: $matchedTitle"
+                    }
                     hCode.putUserData(SYNTAX_HIGHLIGHTER_KEY, true)
                 }
 
@@ -250,6 +255,22 @@ fun renderBourbonTest(editor: Editor) {
             if (caretIdx != -1 && line.contains('|')) {
                 val pipeIdx = line.indexOf('|')
                 val lastCaret = line.lastIndexOf('^')
+
+                // Primary span marker: '! |'
+                val exclamationIdx = line.indexOf('!')
+                if (exclamationIdx != -1 && exclamationIdx < pipeIdx) {
+                    val exStart = startOffset + exclamationIdx
+                    val exAttr = TextAttributes(errorColor, null, null, null, Font.BOLD)
+                    val hEx = markupModel.addRangeHighlighter(
+                        exStart,
+                        exStart + 1,
+                        HighlighterLayer.ADDITIONAL_SYNTAX,
+                        exAttr,
+                        HighlighterTargetArea.EXACT_RANGE
+                    )
+                    hEx.putUserData(SYNTAX_HIGHLIGHTER_KEY, true)
+                }
+
                 val caretStart = startOffset + caretIdx
                 val caretEnd = startOffset + lastCaret + 1
                 val attr = TextAttributes(errorColor, null, errorColor, EffectType.BOLD_LINE_UNDERSCORE, Font.BOLD)
@@ -489,7 +510,61 @@ fun renderBourbonTest(editor: Editor) {
 
     editor.putUserData(PARSED_TEST_CASE_KEY, parsed)
     renderTestFailures(editor)
+    renderParserDiagnostics(editor)
 }
+
+// --- Real-time Test Parser Diagnostics Highlighting (Red Wave Underline) ---
+fun renderParserDiagnostics(editor: Editor) {
+    val document = editor.document
+    val virtualFile = FileDocumentManager.getInstance().getFile(document) ?: return
+    if (!isBourbonTestFile(virtualFile)) return
+    val curProj = editor.project ?: return
+
+    val markupModel = editor.markupModel
+    // Remove previous parser diagnostic highlighters
+    markupModel.allHighlighters.filter { it.getUserData(PARSER_DIAGNOSTIC_HIGHLIGHTER_KEY) == true }.forEach {
+        markupModel.removeHighlighter(it)
+    }
+
+    val parseResult = parseTestCaseWithDiagnostics(curProj, document.text, virtualFile.name)
+    val diagnostics = parseResult.diagnostics
+    if (diagnostics.isEmpty()) return
+
+    val errorColor = JBColor(Color(215, 40, 40), Color(255, 100, 100))
+    val warningColor = JBColor(Color(200, 120, 0), Color(255, 185, 80))
+
+    for (diag in diagnostics) {
+        val lineIdx = diag.line - 1
+        if (lineIdx !in 0 until document.lineCount) continue
+
+        val lineStart = document.getLineStartOffset(lineIdx)
+        val lineEnd = document.getLineEndOffset(lineIdx)
+
+        val colOffset = (diag.column - 1).coerceAtLeast(0)
+        val startOffset = (lineStart + colOffset).coerceAtMost(lineEnd)
+        val endOffset = (startOffset + diag.length.coerceAtLeast(1)).coerceAtMost(lineEnd)
+
+        if (startOffset <= endOffset) {
+            val isWarning = diag.severity.equals("WARNING", ignoreCase = true)
+            val effectColor = if (isWarning) warningColor else errorColor
+            val attr = TextAttributes(null, null, effectColor, EffectType.WAVE_UNDERSCORE, Font.PLAIN).apply {
+                errorStripeColor = effectColor
+            }
+
+            val layer = if (isWarning) HighlighterLayer.WARNING else HighlighterLayer.ERROR
+            val h = markupModel.addRangeHighlighter(
+                startOffset,
+                endOffset,
+                layer,
+                attr,
+                HighlighterTargetArea.EXACT_RANGE
+            )
+            h.errorStripeTooltip = "[${diag.code}] ${diag.message}"
+            h.putUserData(PARSER_DIAGNOSTIC_HIGHLIGHTER_KEY, true)
+        }
+    }
+}
+
 
 // --- Test Failure Highlighting (Orange Wave Underline) ---
 fun renderTestFailures(editor: Editor) {

@@ -1,14 +1,19 @@
 package org.bourbon.compiler.testengine.scanner;
 
-import org.bourbon.compiler.*;
-import org.bourbon.compiler.diagnostic.Diagnostic;
-import org.bourbon.compiler.testengine.TestCaseError;
-import org.bourbon.compiler.testengine.TestInitiationErrors;
+import org.bourbon.compiler.LineIndex;
+import org.bourbon.compiler.Source;
+import org.bourbon.compiler.Token;
+import org.bourbon.compiler.TokenType;
+import org.bourbon.compiler.advisory.Advisory;
+import org.bourbon.compiler.testengine.scanner.ScannerTestCaseParserError.ErrorReporter;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.TestInstantiationException;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import static org.bourbon.compiler.testengine.scanner.ScannerTestCaseParserError.MissingDisplayName;
+import static org.bourbon.compiler.testengine.scanner.ScannerTestCaseParserError.MissingSectionHeader;
 
 public class ScannerTestCaseParser {
 
@@ -17,19 +22,19 @@ public class ScannerTestCaseParser {
 
     private final Source source;
 
-    private final List<Expectation.ExpectedToken> expectedTokens = new ArrayList<>();
-    private final List<Expectation.ExpectedDiagnostic> expectedDiagnostics = new ArrayList<>();
+    private final List<Expectation> expectations = new ArrayList<>();
+    private final boolean skipExpectations;
 
-    private final ScannerParserReporter Report;
+    private final Errors Report;
 
     public ScannerTestCaseParser(Source source) {
-        this.source = source;
-        this.Report = new ScannerParserReporter(source);
+        this(source, false);
     }
 
-    @FunctionalInterface
-    public interface SourceLineIndex {
-        int lineOffsetAt(String sourceName, int lineNumber);
+    public ScannerTestCaseParser(Source source, boolean skipExpectations) {
+        this.source = source;
+        this.Report = new Errors(source);
+        this.skipExpectations = skipExpectations;
     }
 
     public ScannerTestCase parseTestCase() {
@@ -37,10 +42,12 @@ public class ScannerTestCaseParser {
 
         var source = consumeSource();
         var testCaseInput = source.source();
-        var lineOffsets = source.lineOffsets();
+        if (!skipExpectations) {
+            var lineOffsets = source.lineOffsets();
 
-        if (!isAtEnd()) {
-            consumeExpectations(lineOffsets);
+            if (!isAtEnd()) {
+                consumeExpectations(lineOffsets);
+            }
         }
 
         var namedSource = Source.named(this.source.name()).of(testCaseInput);
@@ -49,46 +56,31 @@ public class ScannerTestCaseParser {
 
     private List<Expectation> expectations(TestCaseSource source) {
         // Add EOF token to the end of token list
-        if (expectedTokens.isEmpty()
-                || !expectedTokens.getLast().hasType(TokenType.EOF)) {
+        var lastToken = lastExpectedToken();
+        if (lastToken == null || !lastToken.hasType(TokenType.EOF)) {
 
             var lineOffsets = source.lineOffsets();
             int lineNumber = lineOffsets.lines();
 
             var eof = new Token(TokenType.EOF, "", null, lineNumber, 1, source.source().length(), 0);
-            expectedTokens.add(Expectation.of(eof).at(this.source.spanAt(this.source.length(), 0)));
+            expectations.add(Expectation.of(eof).at(this.source.spanAt(this.source.length(), 0)));
         }
 
-        expectedTokens.sort(Expectation.sourceOrder());
-        expectedDiagnostics.sort(Expectation.sourceOrder());
-
-        return mergeExpectations();
+        return expectations;
     }
 
-    private ArrayList<Expectation> mergeExpectations() {
-        var it =  expectedTokens.listIterator();
-        var id = expectedDiagnostics.listIterator();
-
-        var expectations = new ArrayList<Expectation>(expectedTokens.size() + expectedDiagnostics.size());
-        while (it.hasNext() && id.hasNext()) {
-            var token = it.next();
-            var diagnostic = id.next();
-            if (token.startOffset() < diagnostic.startOffset()) {
-                expectations.add(token);
-                id.previous();
-            } else if (diagnostic.startOffset() < token.startOffset()) {
-                expectations.add(diagnostic);
-                it.previous();
-            } else {
-                expectations.add(token);
-                expectations.add(diagnostic);
+    private Expectation.@Nullable ExpectedToken lastExpectedToken() {
+        if (!expectations.isEmpty()) {
+            var it = expectations.listIterator(expectations.size());
+            while (it.hasPrevious()) {
+                var expectation = it.previous();
+                if (expectation instanceof Expectation.ExpectedToken expectedToken) {
+                    return expectedToken;
+                }
             }
         }
 
-        it.forEachRemaining(expectations::add);
-        id.forEachRemaining(expectations::add);
-
-        return expectations;
+        return null;
     }
 
     private void consumeExpectations(LineIndex lineIndex) {
@@ -110,14 +102,12 @@ public class ScannerTestCaseParser {
 
             if (lineNumber == 0) throw Report.expectLineSeparator();
 
-            // Reset scanner position to start of the line
             source.tokenReset();
-            if (TestCaseDiagnosticParser.isDiagnosticStart(source)) {
-                expectedDiagnostics.add(consumeDiagnostic(lineNumber, (_, number) -> lineIndex.lineOffset(number)));
+            if (TestCaseFindingParser.isDiagnosticStart(source)) {
+                expectations.add(consumeFinding(lineNumber, lineOffset));
             } else {
                 var token = consumeToken(lineNumber, lineOffset);
-                if (token != null)
-                    expectedTokens.add(token);
+                if (token != null) expectations.add(token);
             }
         }
     }
@@ -126,8 +116,8 @@ public class ScannerTestCaseParser {
         return TestCaseTokenParser.parse(source, lineNumber, lineOffset);
     }
 
-    private Expectation.ExpectedDiagnostic consumeDiagnostic(int lineNumber, SourceLineIndex sourceLineIndex) {
-        return TestCaseDiagnosticParser.parse(source, lineNumber, sourceLineIndex);
+    private Expectation.ExpectedFinding consumeFinding(int lineNumber, int lineOffset) {
+        return TestCaseFindingParser.parse(source, lineNumber, lineOffset);
     }
 
     private String consumeHeader() {
@@ -204,28 +194,22 @@ public class ScannerTestCaseParser {
         return source.isAtEnd();
     }
 
-    private record ScannerParserReporter(Source source) {
-        private TestInstantiationException error(Diagnostic diagnostic) {
-            return TestInitiationErrors.toException(diagnostic);
-        }
-
-        private TestInstantiationException error(String message, Label label) {
-            return error(Diagnostic.error(TestCaseError.TestCaseParserError, message, List.of(label)));
-        }
+    private record Errors(Source source) implements ErrorReporter {
 
         TestInstantiationException expectLineSeparator() {
-            return error("Failed to parse test case specification " + source.name(),
-                    Label.primaryOf(source.currentSpan(), "Expected at least one line separator: \"---\""));
+            return new TestInstantiationException("Unexpected Scanner test case assertions line number!");
         }
 
         TestInstantiationException expectHeaderSeparator() {
-            return error("Failed to parse test case specification " + source.name(),
-                    Label.primaryOf(source.currentSpan(), "Expected test header separator (a line of three or more '=' characters)"));
+            return error(Advisory.error(MissingSectionHeader)
+                    .with(primary("Test header separator (a line of three or more '=' characters) expected here"))
+                    .submit());
         }
 
         TestInstantiationException expectDisplayName() {
-            return error("Failed to parse test case specification " + source.name(),
-                    Label.primaryOf(source.currentSpan(), "Expected test case display name"));
+            return error(Advisory.error(MissingDisplayName)
+                    .with(primary("Test case display name expected here"))
+                    .submit());
         }
     }
 }

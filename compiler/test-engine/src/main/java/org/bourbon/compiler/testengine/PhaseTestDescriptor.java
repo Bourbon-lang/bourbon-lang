@@ -5,21 +5,29 @@ import org.junit.platform.engine.support.descriptor.AbstractTestDescriptor;
 import org.junit.platform.engine.support.hierarchical.Node;
 
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
-public class PhaseTestDescriptor extends AbstractTestDescriptor implements Node<BourbonEngineExecutionContext> {
+public class PhaseTestDescriptor extends AbstractTestDescriptor implements Node<BourbonContext> {
 
     public static final String PHASE_SEGMENT_TYPE = "phase";
     public static final String TESTCASE_SEGMENT_TYPE = "test-case";
 
     public static final String SCANNER_PHASE_ID = "scanner";
 
+    private final UnaryOperator<BourbonContext> contextCustomizer;
 
-    public PhaseTestDescriptor(UniqueId uniqueId) {
+    public PhaseTestDescriptor(UniqueId uniqueId, UnaryOperator<BourbonContext> contextCustomizer) {
         super(uniqueId, phaseName(uniqueId));
+        this.contextCustomizer = contextCustomizer;
     }
 
     @Override public Type getType() {
         return Type.CONTAINER;
+    }
+
+    @Override
+    public BourbonContext prepare(BourbonContext context) {
+        return contextCustomizer.apply(context);
     }
 
     private static String phaseName(UniqueId uniqueId) {

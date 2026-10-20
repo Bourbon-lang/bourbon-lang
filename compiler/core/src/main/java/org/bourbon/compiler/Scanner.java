@@ -1,80 +1,18 @@
 package org.bourbon.compiler;
 
-import static org.bourbon.compiler.TokenType.AMPERSAND;
-import static org.bourbon.compiler.TokenType.AMPERSAND_AMPERSAND;
-import static org.bourbon.compiler.TokenType.AMPERSAND_AMPERSAND_EQUAL;
-import static org.bourbon.compiler.TokenType.AMPERSAND_EQUAL;
-import static org.bourbon.compiler.TokenType.BACKTICK;
-import static org.bourbon.compiler.TokenType.BANG;
-import static org.bourbon.compiler.TokenType.BANG_EQUAL;
-import static org.bourbon.compiler.TokenType.BANG_EQUAL_EQUAL;
-import static org.bourbon.compiler.TokenType.CARET;
-import static org.bourbon.compiler.TokenType.COLON;
-import static org.bourbon.compiler.TokenType.COMMA;
-import static org.bourbon.compiler.TokenType.DOT;
-import static org.bourbon.compiler.TokenType.DOT_DOT;
-import static org.bourbon.compiler.TokenType.EOF;
-import static org.bourbon.compiler.TokenType.EQUAL;
-import static org.bourbon.compiler.TokenType.EQUAL_EQUAL;
-import static org.bourbon.compiler.TokenType.ERROR;
-import static org.bourbon.compiler.TokenType.FAT_ARROW;
-import static org.bourbon.compiler.TokenType.GREATER;
-import static org.bourbon.compiler.TokenType.GREATER_EQUAL;
-import static org.bourbon.compiler.TokenType.LEFT_BRACE;
-import static org.bourbon.compiler.TokenType.LEFT_BRACKET;
-import static org.bourbon.compiler.TokenType.LEFT_PAREN;
-import static org.bourbon.compiler.TokenType.LESS;
-import static org.bourbon.compiler.TokenType.LESS_EQUAL;
-import static org.bourbon.compiler.TokenType.LESS_EQUAL_GREATER;
-import static org.bourbon.compiler.TokenType.MINUS;
-import static org.bourbon.compiler.TokenType.MINUS_EQUAL;
-import static org.bourbon.compiler.TokenType.MINUS_MINUS;
-import static org.bourbon.compiler.TokenType.NUMBER;
-import static org.bourbon.compiler.TokenType.PERCENT;
-import static org.bourbon.compiler.TokenType.PERCENT_EQUAL;
-import static org.bourbon.compiler.TokenType.PIPE;
-import static org.bourbon.compiler.TokenType.PIPE_EQUAL;
-import static org.bourbon.compiler.TokenType.PIPE_PIPE;
-import static org.bourbon.compiler.TokenType.PIPE_PIPE_EQUAL;
-import static org.bourbon.compiler.TokenType.PLUS;
-import static org.bourbon.compiler.TokenType.PLUS_EQUAL;
-import static org.bourbon.compiler.TokenType.PLUS_PLUS;
-import static org.bourbon.compiler.TokenType.QUESTION;
-import static org.bourbon.compiler.TokenType.QUESTION_DOT;
-import static org.bourbon.compiler.TokenType.RIGHT_BRACE;
-import static org.bourbon.compiler.TokenType.RIGHT_BRACKET;
-import static org.bourbon.compiler.TokenType.RIGHT_PAREN;
-import static org.bourbon.compiler.TokenType.SEMICOLON;
-import static org.bourbon.compiler.TokenType.SLASH;
-import static org.bourbon.compiler.TokenType.SLASH_EQUAL;
-import static org.bourbon.compiler.TokenType.STAR;
-import static org.bourbon.compiler.TokenType.STAR_DOT;
-import static org.bourbon.compiler.TokenType.STAR_EQUAL;
-import static org.bourbon.compiler.TokenType.STAR_STAR;
-import static org.bourbon.compiler.TokenType.THIN_ARROW;
-import static org.bourbon.compiler.TokenType.TILDE;
-import static org.bourbon.compiler.TokenType.TILDE_EQUAL;
-import static org.bourbon.compiler.TokenType.TRIPLE_DOT;
-import static org.bourbon.compiler.TokenType.TRIPLE_EQUAL;
+import org.bourbon.compiler.Source.CharPredicate;
+import org.bourbon.compiler.diagnostic.NumericLiteralError;
+import org.bourbon.compiler.diagnostic.SpanName;
+import org.bourbon.compiler.diagnostic.code.CompilerBug;
+import org.bourbon.compiler.diagnostic.code.SyntaxError;
+import org.bourbon.compiler.literal.NumberLiteral;
+import org.bourbon.compiler.literal.NumberLiteralFormatError;
+import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.*;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import org.bourbon.compiler.Source.CharPredicate;
-import org.bourbon.compiler.diagnostic.Diagnostic.InternalError;
-import org.bourbon.compiler.diagnostic.Diagnostic.ScannerDiagnostic;
-import org.bourbon.compiler.literal.NumberLiteral;
-import org.bourbon.compiler.literal.NumberLiteralFormatError;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.InvalidDigit;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.InvalidExponentDigits;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MisplacedUnderscore;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingDecimalDigits;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingDigitsAfterDecimalPoint;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingDigitsAfterPrefix;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingExponentDigits;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingExponentSign;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MultipleDecimalPoints;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MultipleExponents;
+import static org.bourbon.compiler.TokenType.*;
 
 /**
  * The Scanner class is responsible for tokenizing the source code.
@@ -307,7 +245,7 @@ public class Scanner {
                 if (isDigit(c)) {
                     decimalNumber();
                 } else {
-                    ScannerDiagnostic.unexpectedCharacter(source.currentSpan());
+                    SyntaxError.unexpectedCharacter(source.currentSpan());
                 }
             }
         }
@@ -373,110 +311,95 @@ public class Scanner {
                     addToken(NUMBER, value);
                     return;
                 }
-            } catch (NumberLiteralFormatError nlfe) {
-                switch (nlfe.getDetail()) {
+            } catch (NumberLiteralFormatError e) {
+                switch (e.getDetail()) {
                     case MissingDigitsAfterPrefix detail -> {
                         var base = detail.base();
                         var prefix = source.currentSpan();
                         var primary = source.spanAt(prefix.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Failed to parse " + base.toLowerCase() + " literal value",
-                                Label.of(prefix, "Missing " + base.toLowerCase() + " digits after '" + detail.prefix() + "' prefix"),
-                                Label.primaryOf(primary, "One or more " + base.toLowerCase() + " digits (" + base.validDigits() + ") expected!"));
+                        NumericLiteralError.MissingDigitsAfterPrefix.at(primary)
+                                .tag(NumericLiteralError.base, base)
+                                .tag(NumericLiteralError.character, detail.prefix())
+                                .at(SpanName.prefix, prefix)
+                                .register();
                     }
                     case MissingDecimalDigits detail -> {
                         var literal = source.currentSpan();
                         var invalid = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Failed to parse decimal literal value",
-                                Label.of(literal, "Invalid decimal literal!"),
-                                Label.primaryOf(invalid, "Missing decimal digits!"));
+                        NumericLiteralError.MissingDecimalDigits.at(invalid)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case InvalidDigit detail -> {
                         var base = detail.base();
                         var literal = source.currentSpan();
                         var digit = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Failed to parse " + base.toLowerCase() + " literal value",
-                                Label.of(literal, "Invalid " + base.toLowerCase() + " literal!"),
-                                Label.primaryOf(digit, "'" + detail.character() + "' is not a valid " + base.toLowerCase() + " digit (" + base.validDigits() + ")!"));
+                        NumericLiteralError.InvalidDigit.at(digit)
+                                .tag(NumericLiteralError.character, detail.character())
+                                .tag(NumericLiteralError.base, base)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case MultipleDecimalPoints detail -> {
                         var literal = source.currentSpan();
                         var digit = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Multiple decimal points in numeric literal",
-                                Label.of(literal, "Invalid decimal literal!"),
-                                Label.primaryOf(digit, "Second decimal point '.' is not allowed"));
+                        NumericLiteralError.MultipleDecimalPoints.at(digit)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case MissingDigitsAfterDecimalPoint detail -> {
                         var literal = source.currentSpan();
                         var digit = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Missing digits after decimal point",
-                                Label.of(literal, "Invalid decimal literal!"),
-                                Label.primaryOf(digit, "Expected digits after decimal point"));
+                        NumericLiteralError.MissingDigitsAfterDecimalPoint.at(digit)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case MissingExponentSign detail -> {
                         var literal = source.currentSpan();
                         var exponent = source.spanAt(literal.startOffset() + detail.exponentOffset(), detail.exponentLength());
                         var missing = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Missing sign in decimal exponent",
-                                Label.of(literal, "Invalid decimal literal!"),
-                                Label.of(exponent, "Malformed exponent"),
-                                Label.primaryOf(missing, "Missing exponent sign"));
+                        NumericLiteralError.MissingExponentSign.at(missing)
+                                .at(NumericLiteralError.exponent, exponent)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case MissingExponentDigits detail -> {
                         var literal = source.currentSpan();
                         var exponent = source.spanAt(literal.startOffset() + detail.exponentOffset(), detail.exponentLength());
                         var missing = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Missing digits in decimal exponent",
-                                Label.of(literal, "Invalid decimal literal!"),
-                                Label.of(exponent, "Malformed exponent"),
-                                Label.primaryOf(missing, "Missing digits in decimal exponent"));
+                        NumericLiteralError.MissingExponentDigits.at(missing)
+                                .at(NumericLiteralError.exponent, exponent)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case MultipleExponents detail -> {
                         var literal = source.currentSpan();
                         var exponent = source.spanAt(literal.startOffset() + detail.exponentOffset(), detail.exponentLength());
                         var secondExponentStart = source.spanAt(literal.startOffset() + detail.offset(), 1);
-                        ScannerDiagnostic.numericLiteralError(
-                                "Multiple exponents in decimal literal",
-                                Label.of(literal, "Invalid decimal literal!"),
-                                Label.of(exponent, "Malformed exponent"),
-                                Label.primaryOf(secondExponentStart, "Second exponent 'e' is not allowed"));
+                        NumericLiteralError.MultipleExponents.at(secondExponentStart)
+                                .at(NumericLiteralError.exponent, exponent)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case InvalidExponentDigits detail -> {
                         var literal = source.currentSpan();
                         var exponent = source.spanAt(literal.startOffset() + detail.exponentOffset(), detail.exponentLength());
                         var invalid = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                "Invalid exponent digits in decimal exponent",
-                                Label.of(literal, "Invalid decimal literal!"),
-                                Label.of(exponent, "Malformed exponent"),
-                                Label.primaryOf(invalid, "Invalid exponent digits"));
+                        NumericLiteralError.InvalidExponentDigits.at(invalid)
+                                .at(NumericLiteralError.exponent, exponent)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                     case MisplacedUnderscore detail -> {
                         var base = detail.base();
                         var placement = detail.placement();
-                        var message = switch (placement) {
-                            case LEADING -> "Underscore is not allowed at the start of a " + base.toLowerCase() + " literal";
-                            case TRAILING -> "Underscore is not allowed at the end of a " + base.toLowerCase() + " literal";
-                            case DOUBLE -> "Double underscore is not allowed in a " + base.toLowerCase() + " literal";
-                            case BEFORE_DECIMAL_POINT -> "Underscore is not allowed immediately before decimal point '.'";
-                            case AFTER_DECIMAL_POINT -> "Underscore is not allowed immediately after decimal point '.'";
-                        };
                         var literal = source.currentSpan();
                         var underscore = source.spanAt(literal.startOffset() + detail.offset(), detail.length());
-                        ScannerDiagnostic.numericLiteralError(
-                                message,
-                                Label.of(literal, "Invalid " + base.toLowerCase() + " literal!"),
-                                Label.primaryOf(underscore, switch (placement) {
-                                    case BEFORE_DECIMAL_POINT -> "Invalid underscore before decimal point";
-                                    case AFTER_DECIMAL_POINT -> "Invalid underscore after decimal point";
-                                    default -> "Invalid " + placement.toLowerCase() + " underscore";
-                                }));
+                        NumericLiteralError.MisplacedUnderscore.at(underscore)
+                                .tag(NumericLiteralError.underscorePlacement, placement)
+                                .tag(NumericLiteralError.base, base)
+                                .at(SpanName.enclosing, literal)
+                                .register();
                     }
                 }
 
@@ -485,7 +408,10 @@ public class Scanner {
             }
         }
 
-        InternalError.unexpectedCompilerError(source.currentSpan(), "Failed to parse numeric literal");
+        CompilerBug.unexpectedCompilerError(
+                source.currentSpan(),
+                "Failed to parse numeric literal");
+
         addToken(ERROR);
     }
 
@@ -511,7 +437,7 @@ public class Scanner {
             }
         }
 
-        ScannerDiagnostic.unbalancedMultilineComment(start, source.spanAt(source.current(), 1));
+        SyntaxError.unbalancedMultilineComment(start, source.spanAt(source.current(), 1));
     }
 
     private void addToken(TokenType tokenType) {
