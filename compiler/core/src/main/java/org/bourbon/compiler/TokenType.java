@@ -1,6 +1,14 @@
 package org.bourbon.compiler;
 
 public enum TokenType {
+    // Trivia tokens
+    SHEBANG,
+    LINE_COMMENT,
+    BLOCK_COMMENT,
+    WHITESPACE,
+    NEWLINE,
+
+    // Braces and parentheses
     LEFT_BRACE, RIGHT_BRACE,
     LEFT_PAREN, RIGHT_PAREN,
     LEFT_BRACKET, RIGHT_BRACKET,

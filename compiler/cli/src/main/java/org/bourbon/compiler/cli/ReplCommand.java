@@ -2,6 +2,7 @@ package org.bourbon.compiler.cli;
 
 import org.bourbon.compiler.Scanner;
 import org.bourbon.compiler.Source;
+import org.bourbon.compiler.TokenBuffer;
 import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.advisory.AdvisoryConsole;
 import org.bourbon.compiler.advisory.AdvisoryLayout;
@@ -79,8 +80,10 @@ public final class ReplCommand implements Callable<Integer> {
                 }
 
                 var source = Source.of(line);
+                var scanner = new Scanner(source);
+                var builder = TokenBuffer.ofInputSize(source.length());
 
-                var tokens = Effects.handle(() -> Scanner.scanTokens(source))
+                Effects.handle(() -> scanner.scanTokens(builder))
                         .with(Catalog.Handler.class, Catalog.builder()
                                 .add(DiagnosticCode::standardErrorCodes)
                                 .build())
@@ -92,9 +95,12 @@ public final class ReplCommand implements Callable<Integer> {
                         .with(Terminal.Handler.class, Terminal.of(terminal))
                         .get();
 
+                var tokens = builder.build(source);
+
+
                 // Echo back for now
-                for (var token : tokens) {
-                    terminal.writer().println(token);
+                for (int i = 0; i < tokens.count(); i++) {
+                    terminal.writer().println(tokens.type(i));
                 }
 
                 terminal.flush();

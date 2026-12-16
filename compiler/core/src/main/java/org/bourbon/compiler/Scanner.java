@@ -1,89 +1,20 @@
 package org.bourbon.compiler;
 
-import static org.bourbon.compiler.TokenType.AMPERSAND;
-import static org.bourbon.compiler.TokenType.AMPERSAND_AMPERSAND;
-import static org.bourbon.compiler.TokenType.AMPERSAND_AMPERSAND_EQUAL;
-import static org.bourbon.compiler.TokenType.AMPERSAND_EQUAL;
-import static org.bourbon.compiler.TokenType.BACKTICK;
-import static org.bourbon.compiler.TokenType.BANG;
-import static org.bourbon.compiler.TokenType.BANG_EQUAL;
-import static org.bourbon.compiler.TokenType.BANG_EQUAL_EQUAL;
-import static org.bourbon.compiler.TokenType.CARET;
-import static org.bourbon.compiler.TokenType.COLON;
-import static org.bourbon.compiler.TokenType.COMMA;
-import static org.bourbon.compiler.TokenType.DOT;
-import static org.bourbon.compiler.TokenType.DOT_DOT;
-import static org.bourbon.compiler.TokenType.EOF;
-import static org.bourbon.compiler.TokenType.EQUAL;
-import static org.bourbon.compiler.TokenType.EQUAL_EQUAL;
-import static org.bourbon.compiler.TokenType.ERROR;
-import static org.bourbon.compiler.TokenType.FAT_ARROW;
-import static org.bourbon.compiler.TokenType.GREATER;
-import static org.bourbon.compiler.TokenType.GREATER_EQUAL;
-import static org.bourbon.compiler.TokenType.LEFT_BRACE;
-import static org.bourbon.compiler.TokenType.LEFT_BRACKET;
-import static org.bourbon.compiler.TokenType.LEFT_PAREN;
-import static org.bourbon.compiler.TokenType.LESS;
-import static org.bourbon.compiler.TokenType.LESS_EQUAL;
-import static org.bourbon.compiler.TokenType.LESS_EQUAL_GREATER;
-import static org.bourbon.compiler.TokenType.MINUS;
-import static org.bourbon.compiler.TokenType.MINUS_EQUAL;
-import static org.bourbon.compiler.TokenType.MINUS_MINUS;
-import static org.bourbon.compiler.TokenType.NUMBER;
-import static org.bourbon.compiler.TokenType.PERCENT;
-import static org.bourbon.compiler.TokenType.PERCENT_EQUAL;
-import static org.bourbon.compiler.TokenType.PIPE;
-import static org.bourbon.compiler.TokenType.PIPE_EQUAL;
-import static org.bourbon.compiler.TokenType.PIPE_PIPE;
-import static org.bourbon.compiler.TokenType.PIPE_PIPE_EQUAL;
-import static org.bourbon.compiler.TokenType.PLUS;
-import static org.bourbon.compiler.TokenType.PLUS_EQUAL;
-import static org.bourbon.compiler.TokenType.PLUS_PLUS;
-import static org.bourbon.compiler.TokenType.QUESTION;
-import static org.bourbon.compiler.TokenType.QUESTION_DOT;
-import static org.bourbon.compiler.TokenType.RIGHT_BRACE;
-import static org.bourbon.compiler.TokenType.RIGHT_BRACKET;
-import static org.bourbon.compiler.TokenType.RIGHT_PAREN;
-import static org.bourbon.compiler.TokenType.SEMICOLON;
-import static org.bourbon.compiler.TokenType.SLASH;
-import static org.bourbon.compiler.TokenType.SLASH_EQUAL;
-import static org.bourbon.compiler.TokenType.STAR;
-import static org.bourbon.compiler.TokenType.STAR_DOT;
-import static org.bourbon.compiler.TokenType.STAR_EQUAL;
-import static org.bourbon.compiler.TokenType.STAR_STAR;
-import static org.bourbon.compiler.TokenType.THIN_ARROW;
-import static org.bourbon.compiler.TokenType.TILDE;
-import static org.bourbon.compiler.TokenType.TILDE_EQUAL;
-import static org.bourbon.compiler.TokenType.TRIPLE_DOT;
-import static org.bourbon.compiler.TokenType.TRIPLE_EQUAL;
-
-import java.util.ArrayList;
-import java.util.List;
-
-import org.bourbon.compiler.Source.CharPredicate;
 import org.bourbon.compiler.diagnostic.Diagnostic.InternalError;
 import org.bourbon.compiler.diagnostic.Diagnostic.ScannerDiagnostic;
 import org.bourbon.compiler.literal.NumberLiteral;
 import org.bourbon.compiler.literal.NumberLiteralFormatError;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.InvalidDigit;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.InvalidExponentDigits;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MisplacedUnderscore;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingDecimalDigits;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingDigitsAfterDecimalPoint;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingDigitsAfterPrefix;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingExponentDigits;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MissingExponentSign;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MultipleDecimalPoints;
-import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.MultipleExponents;
+import org.bourbon.compiler.literal.NumberLiteralFormatError.Detail.*;
 
-/**
- * The Scanner class is responsible for tokenizing the source code.
- * It reads the input stream and breaks it down into tokens.
- */
+import java.util.List;
+
+import static org.bourbon.compiler.TokenType.*;
+
+/// The Scanner class is responsible for tokenizing the source code.
+/// It reads the input stream and breaks it down into tokens.
 public class Scanner {
 
     private final Source source;
-    private final List<Token> tokens = new ArrayList<>();
 
     public static List<Token> scanTokens(Source source) {
         var scanner = new Scanner(source);
@@ -95,237 +26,166 @@ public class Scanner {
     }
 
     public List<Token> scanTokens() {
-        if (!tokens.isEmpty() && !isAtEnd()) {
-            // Calling scanner scanTokens() repeatedly on the same Source input
-            // (Like in REPL session multi-line input evaluation), the
-            // Source content may have grown compared to the previous call.
-            // If so, remove the trailing EOF from the token list and resume
-            // scanning as if the input was always the longer version.
+        var sink = TokenBuffer.ofInputSize(source.length());
+        scanTokens(sink);
+        return sink.build(source).toList();
+    }
 
-            // Source cannot be modified other than by appending content,
-            // so this is safe by construction.
-            var lastToken = tokens.getLast();
-            if (lastToken.type() == EOF) {
-                tokens.removeLast();
-            }
-        }
-
+    public void scanTokens(TokenSink sink) {
         while (!source.isAtEnd()) {
             source.tokenStart();
-            scanToken();
+            var type = scanNextToken();
+            sink.accept(type, source.current() - source.start());
         }
 
         source.tokenStart();
-        addToken(EOF);
-        return tokens;
+        sink.accept(EOF, 0);
     }
 
-    private void scanToken() {
+    private TokenType scanNextToken() {
         char c = advance();
-        switch (c) {
-            //<editor-fold desc="2.2 Comments">
+        return switch (c) {
 
+            //<editor-fold desc="Parser Trivia (whitespace, comments and newlines)">
+
+            //<editor-fold desc="Whitespace">
+            case '\n' -> NEWLINE;
+            case '\r' -> {
+                match('\n');
+                yield NEWLINE;
+            }
+
+            case ' ', '\t' -> {
+                while (peek(' ') || peek('\t')) advance();
+                yield WHITESPACE;
+            }
+
+            //</editor-fold>
+
+            //<editor-fold desc="2.2 Comments">
             case '/' -> {
                 if (match('/')) {
-                    while (peek() != '\n' && !isAtEnd())
-                        advance();
-                    // ignore comment tokens for now
+                    while (!peek('\n') && !peek('\r') && !isAtEnd()) advance();
+                    yield LINE_COMMENT;
                 } else if (match('*')) {
-                    // Multi line comments
-                    multiLineComment();
+                    yield multiLineComment();
                 } else if (match('=')) {
-                    addToken(SLASH_EQUAL);
+                    yield SLASH_EQUAL;
                 } else {
-                    addToken(SLASH);
+                    yield SLASH;
                 }
             }
+            //</editor-fold>
+
+            //</editor-fold>
+
+            // <editor-fold desc="Operators and delimiters (from Ceylon spec)">
+
+            // <editor-fold desc="Single char tokens: , : ; { } ( ) [ ] ` ^ ">
+            case ',' -> COMMA;
+            case ':' -> COLON;
+            case ';' -> SEMICOLON;
+            case '{' -> LEFT_BRACE;
+            case '}' -> RIGHT_BRACE;
+            case '(' -> LEFT_PAREN;
+            case ')' -> RIGHT_PAREN;
+            case '[' -> LEFT_BRACKET;
+            case ']' -> RIGHT_BRACKET;
+            case '`' -> BACKTICK;
+            case '^' -> CARET;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: ? ?. % %= ~ ~= ">
+            case '?' -> doubleToken(QUESTION, '.', QUESTION_DOT);
+            case '%' -> doubleToken(PERCENT, '=', PERCENT_EQUAL);
+            case '~' -> doubleToken(TILDE, '=', TILDE_EQUAL);
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: < > <= >= <=>">
+            case '>' -> doubleToken(GREATER, '=', GREATER_EQUAL);
+            case '<' -> match('=')
+                    ? (match('>') ? LESS_EQUAL_GREATER : LESS_EQUAL)
+                    : LESS;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: . .. ... ">
+            case '.' -> match('.')
+                    ? match('.') ? TRIPLE_DOT : DOT_DOT
+                    : DOT;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: + ++ += ">
+            case '+' -> match('+')
+                    ? PLUS_PLUS
+                    : match('=') ? PLUS_EQUAL : PLUS;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: - -- -= -> ">
+            case '-' ->
+                match('-') ? MINUS_MINUS
+                : match('=') ? MINUS_EQUAL
+                : match('>') ? THIN_ARROW
+                : MINUS;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: & && &&= &= ">
+            case '&' -> match('&')
+                    ? match('=') ? AMPERSAND_AMPERSAND_EQUAL : AMPERSAND_AMPERSAND
+                    : match('=') ? AMPERSAND_EQUAL : AMPERSAND;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: | || ||= |= ">
+            case '|' -> match('|')
+                    ? match('=') ? PIPE_PIPE_EQUAL : PIPE_PIPE
+                    : match('=') ? PIPE_EQUAL : PIPE;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: = == === => ">
+            case '=' -> match('=')
+                    ? match('=') ? TRIPLE_EQUAL : EQUAL_EQUAL
+                    : match('>') ? FAT_ARROW : EQUAL;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: * ** *. *= ">
+            case '*' -> match('*') ? STAR_STAR
+                    : match('.') ? STAR_DOT
+                    : match('=') ? STAR_EQUAL
+                    : STAR;
+            // </editor-fold>
+
+            // <editor-fold desc="Operators: ! != !== ">
+            case '!' -> match('=')
+                    ? match('=') ? BANG_EQUAL_EQUAL : BANG_EQUAL
+                    : BANG;
+            // </editor-fold>
+
+            // </editor-fold>
 
             case '#' -> hexadecimalNumber();
             case '$' -> binaryNumber();
 
-            //</editor-fold>
-
-            // <editor-fold desc="2.5 Operators and delimiters (from Ceylon spec)">
-
-            // <editor-fold desc="Single char tokens: , : ; { } ( ) [ ] ` ^ ">
-            case ',' -> addToken(COMMA);
-            case ':' -> addToken(COLON);
-            case ';' -> addToken(SEMICOLON);
-            case '{' -> addToken(LEFT_BRACE);
-            case '}' -> addToken(RIGHT_BRACE);
-            case '(' -> addToken(LEFT_PAREN);
-            case ')' -> addToken(RIGHT_PAREN);
-            case '[' -> addToken(LEFT_BRACKET);
-            case ']' -> addToken(RIGHT_BRACKET);
-            case '`' -> addToken(BACKTICK);
-            case '^' -> addToken(CARET);
-            // </editor-fold>
-
-            // <editor-fold desc="Multi-char operators">
-
-            // <editor-fold desc="Operators: ? ?. % %= ~ ~= ">
-            case '?' -> addDoubleToken(QUESTION, '.', QUESTION_DOT);
-            case '%' -> addDoubleToken(PERCENT, '=', PERCENT_EQUAL);
-            case '~' -> addDoubleToken(TILDE, '=', TILDE_EQUAL);
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: < > <= >= <=>">
-            case '>' -> addDoubleToken(GREATER, '=', GREATER_EQUAL);
-            case '<' -> {
-                if (match('=')) {
-                    addToken(match('>') ? LESS_EQUAL_GREATER : LESS_EQUAL);
-                } else {
-                    addToken(LESS);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: . .. ... ">
-            case '.' -> {
-                if (match('.')) {
-                    if (match('.')) {
-                        addToken(TRIPLE_DOT);
-                    } else {
-                        addToken(DOT_DOT);
-                    }
-                } else {
-                    addToken(DOT);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: + ++ += ">
-            case '+' -> {
-                if (match('+')) {
-                    addToken(PLUS_PLUS);
-                } else if (match('=')) {
-                    addToken(PLUS_EQUAL);
-                } else {
-                    addToken(PLUS);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: - -- -= ">
-            case '-' -> {
-                if (match('-')) {
-                    addToken(MINUS_MINUS);
-                } else if (match('=')) {
-                    addToken(MINUS_EQUAL);
-                } else if (match('>')) {
-                    addToken(THIN_ARROW);
-                } else {
-                    addToken(MINUS);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: & && &&= &= ">
-            case '&' -> {
-                if (match('&')) {
-                    if (match('=')) {
-                        addToken(AMPERSAND_AMPERSAND_EQUAL);
-                    } else {
-                        addToken(AMPERSAND_AMPERSAND);
-                    }
-                } else if (match('=')) {
-                    addToken(AMPERSAND_EQUAL);
-                } else {
-                    addToken(AMPERSAND);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: | || ||= |= ">
-            case '|' -> {
-                if (match('|')) {
-                    if (match('=')) {
-                        addToken(PIPE_PIPE_EQUAL);
-                    } else {
-                        addToken(PIPE_PIPE);
-                    }
-                } else if (match('=')) {
-                    addToken(PIPE_EQUAL);
-                } else {
-                    addToken(PIPE);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: = == === => ">
-            case '=' -> {
-                if (match('=')) {
-                    if (match('=')) {
-                        addToken(TRIPLE_EQUAL);
-                    } else {
-                        addToken(EQUAL_EQUAL);
-                    }
-                } else if (match('>')) {
-                    addToken(FAT_ARROW);
-                } else {
-                    addToken(EQUAL);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: * ** *. *= ">
-            case '*' -> {
-                if (match('*')) {
-                    addToken(STAR_STAR);
-                } else if (match('.')) {
-                    addToken(STAR_DOT);
-                } else if (match('=')) {
-                    addToken(STAR_EQUAL);
-                } else {
-                    addToken(STAR);
-                }
-            }
-            // </editor-fold>
-
-            // <editor-fold desc="Operators: ! != !== ">
-            case '!' -> {
-                if (match('=')) {
-                    addToken(match('=') ? BANG_EQUAL_EQUAL : BANG_EQUAL);
-                } else {
-                    addToken(BANG);
-                }
-            }
-            // </editor-fold>
-
-            // </editor-fold>
-
-            // </editor-fold>
-
-            // <editor-fold desc="2.1 Whitespace">
-            case ' ', '\r', '\t', '\n' -> {
-                // Ignore whitespace for now
-            }
-            // </editor-fold>
-
-            // Rest
             default -> {
-                if (isDigit(c)) {
-                    decimalNumber();
-                } else {
-                    ScannerDiagnostic.unexpectedCharacter(source.currentSpan());
-                }
+                if (isDigit(c)) yield decimalNumber();
+
+                ScannerDiagnostic.unexpectedCharacter(source.currentSpan());
+                yield ERROR;
             }
-        }
+        };
     }
 
-    private void hexadecimalNumber() {
+    private TokenType hexadecimalNumber() {
         consumeAlphanumericCharacters();
-        parseNumberToken(source.lexeme());
+        return parseNumberToken(source.lexeme());
     }
 
-    private void binaryNumber() {
+    private TokenType binaryNumber() {
         consumeAlphanumericCharacters();
-        parseNumberToken(source.lexeme());
+        return parseNumberToken(source.lexeme());
     }
 
-    private void decimalNumber() {
+    private TokenType decimalNumber() {
         greedyDecimalNumberScan();
-        parseNumberToken(source.lexeme());
+        return parseNumberToken(source.lexeme());
     }
 
     private void consumeAlphanumericCharacters() {
@@ -340,7 +200,7 @@ public class Scanner {
         consumeNumericCharacters();
 
         while (!isAtEnd()) {
-            // Case A: Decimal point followed by digit (e.g. .5 in 1.5, or .3 in 1.2.3)
+            // Case A: Decimal point followed by digit (e.g .5 in 1.5, or .3 in 1.2.3)
             if (peek('.') && isDigit(peekNext())) {
                 advance(); // consume '.'
                 consumeNumericCharacters();
@@ -365,16 +225,13 @@ public class Scanner {
         }
     }
 
-    private void parseNumberToken(String string) {
+    private TokenType parseNumberToken(String string) {
         if (!string.isEmpty()) {
             try {
                 var value = NumberLiteral.parse(string);
-                if (value != null) {
-                    addToken(NUMBER, value);
-                    return;
-                }
-            } catch (NumberLiteralFormatError nlfe) {
-                switch (nlfe.getDetail()) {
+                if (value != null) return NUMBER;
+            } catch (NumberLiteralFormatError error) {
+                switch (error.getDetail()) {
                     case MissingDigitsAfterPrefix detail -> {
                         var base = detail.base();
                         var prefix = source.currentSpan();
@@ -480,58 +337,43 @@ public class Scanner {
                     }
                 }
 
-                addToken(ERROR);
-                return;
+                return ERROR;
             }
         }
 
         InternalError.unexpectedCompilerError(source.currentSpan(), "Failed to parse numeric literal");
-        addToken(ERROR);
+        return ERROR;
     }
 
-    private void lineComment() {
-        while (!peek('\n') && !isAtEnd()) advance();
-    }
-
-    private void multiLineComment() {
-        var start = source.currentSpan();
-        while (!isAtEnd()) {
-            var c = advance();
-            switch (c) {
+    private TokenType multiLineComment() {
+        int depth = 1;
+        while (depth > 0 && !isAtEnd()) {
+            switch (advance()) {
                 case '*' -> {
-                    if (match('/')) {
-                        return;
-                    }
+                    if (match('/')) depth--;
                 }
                 case '/' -> {
-                    if (match('*')) {
-                        multiLineComment();
-                    }
+                    if (match('*')) depth++;
                 }
             }
         }
 
-        ScannerDiagnostic.unbalancedMultilineComment(start, source.spanAt(source.current(), 1));
+        if (depth > 0) {
+            ScannerDiagnostic.unbalancedMultilineComment(
+                    source.spanAt(source.start(), 2),
+                    source.spanAt(source.current(), 0));
+            return ERROR;
+        }
+
+        return BLOCK_COMMENT;
     }
 
-    private void addToken(TokenType tokenType) {
-        tokens.add(source.token(tokenType));
-    }
-
-    private void addToken(TokenType tokenType, Object value) {
-        tokens.add(source.token(tokenType, value));
-    }
-
-    private void addDoubleToken(TokenType singleToken, char secondChar, TokenType doubleToken) {
-        addToken(match(secondChar) ? doubleToken : singleToken);
+    private TokenType doubleToken(TokenType singleToken, char secondChar, TokenType doubleToken) {
+        return match(secondChar) ? doubleToken : singleToken;
     }
 
     private boolean isAlphaNumeric(char c) {
         return isDigit(c) || isAlpha(c);
-    }
-
-    private boolean isHexDigit(char c) {
-        return isDigit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
     }
 
     private boolean isDigit(char c) {
@@ -554,10 +396,6 @@ public class Scanner {
 
     private boolean match(char c) {
         return source.match(c);
-    }
-
-    private boolean match(CharPredicate predicate) {
-        return source.match(predicate);
     }
 
     private char peek() {
