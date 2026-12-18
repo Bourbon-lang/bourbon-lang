@@ -7,6 +7,7 @@ java_library(
     visibility = ["//visibility:public"],
     deps = [
         "//compiler/core",
+        "@maven//:org_jetbrains_jetCheck",
         "@maven//:org_jline_jline_terminal",
         "@maven//:org_jspecify_jspecify",
         "@maven//:org_junit_jupiter_junit_jupiter_api",

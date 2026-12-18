@@ -12,12 +12,66 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 
-/**
- * Stateful source for scanner.
- */
+ /// Stateful source for scanner.
 @NullMarked
 public class Source implements CharSequence {
+    /// A lightweight span of text from the source.
+    record Span(CharSequence content, int offset, int length) implements CharSequence {
+        public Span {
+            Objects.checkFromIndexSize(offset, length, content.length());
+            if (content instanceof Span nested) {
+                offset += nested.offset;
+                content = nested.content;
+            }
+        }
+
+        public Span(CharSequence content) {
+            this(content, 0, content.length());
+        }
+
+        @Override
+        public char charAt(int index) {
+            Objects.checkIndex(index, length());
+            return content.charAt(offset + index);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            Objects.checkFromToIndex(start, end, length);
+            if (start == 0 && end == length) {
+                return this;
+            }
+            return new Span(content, offset + start, end - start);
+        }
+
+        @Override
+        public String toString() {
+            return switch (content) {
+                case String s -> s.substring(offset, offset + length);
+                case StringBuilder sb -> sb.substring(offset, offset + length);
+                default -> new StringBuilder(length).append(content, offset, offset + length).toString();
+            };
+        }
+
+        @Override
+        public boolean equals(Object obj) {
+            return this == obj
+                || (obj instanceof Span other
+                    && length == other.length
+                    && CharSequence.compare(this, other) == 0);
+        }
+
+        @Override
+        public int hashCode() {
+            int h = 0;
+            for (int i = 0; i < length; i++) {
+                h = 31 * h + content.charAt(offset + i);
+            }
+            return h;
+        }
+    }
 
     private final CharSequence content;
     private final LineIndex lineIndex;
@@ -217,7 +271,8 @@ public class Source implements CharSequence {
 
     @Override
     public final CharSequence subSequence(int start, int end) {
-        return content().subSequence(start, end);
+        Objects.checkFromToIndex(start, end, length());
+        return new Span(content(), start, end - start);
     }
 
     public final String toString() {

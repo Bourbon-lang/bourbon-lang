@@ -59,6 +59,7 @@ maven.install(
         "org.junit.platform:junit-platform-launcher",
         "org.junit.platform:junit-platform-reporting",
         "org.junit.platform:junit-platform-console",
+        "org.jetbrains:jetCheck:0.3.0",
         "org.jetbrains.teamcity:serviceMessages:2024.12",
     ],
     boms = [

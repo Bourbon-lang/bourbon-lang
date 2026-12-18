@@ -10,6 +10,7 @@
     "info.picocli:picocli": -1886834693,
     "info.picocli:picocli-codegen": 1893415749,
     "org.jetbrains.teamcity:serviceMessages": 1771667086,
+    "org.jetbrains:jetCheck": -1446752936,
     "org.jline:jansi": -272991507,
     "org.jline:jline-reader": 1682120712,
     "org.jline:jline-terminal": -676417407,
@@ -67,6 +68,9 @@
     "org.jetbrains:annotations": -263606613,
     "org.jetbrains:annotations:jar:javadoc": 1210743322,
     "org.jetbrains:annotations:jar:sources": -2137164418,
+    "org.jetbrains:jetCheck": 2091212368,
+    "org.jetbrains:jetCheck:jar:javadoc": 2141874569,
+    "org.jetbrains:jetCheck:jar:sources": 2026655749,
     "org.jline:jansi": -782976931,
     "org.jline:jansi:jar:javadoc": 257494047,
     "org.jline:jansi:jar:sources": -1039936211,
@@ -243,6 +247,14 @@
       },
       "version": "13.0"
     },
+    "org.jetbrains:jetCheck": {
+      "shasums": {
+        "jar": "e19162a11d3c2865f7bd35819c85dc3dc65ddfec41f649b46078d201991dca1e",
+        "javadoc": "d5bc2dfe4bc3935ff06df10368ea08eec887fbeb8e402dbd2f3c033e293ee968",
+        "sources": "fdf44fb4edb586fab26946ebd0e450b9479d3ff4af7dbf83173a2c740c60b72b"
+      },
+      "version": "0.3.0"
+    },
     "org.jline:jansi": {
       "shasums": {
         "jar": "d8008963fc2dbf77877d57f162a43b1650b423f4bcb8908df31749cc65406a84",
@@ -393,6 +405,9 @@
       "org.checkerframework:checker-qual"
     ],
     "org.jetbrains.teamcity:serviceMessages": [
+      "org.jetbrains:annotations"
+    ],
+    "org.jetbrains:jetCheck": [
       "org.jetbrains:annotations"
     ],
     "org.jline:jline-reader": [
@@ -616,6 +631,9 @@
       "org.intellij.lang.annotations",
       "org.jetbrains.annotations"
     ],
+    "org.jetbrains:jetCheck": [
+      "org.jetbrains.jetCheck"
+    ],
     "org.jline:jansi": [
       "org.jline.jansi",
       "org.jline.jansi.io",
@@ -791,6 +809,9 @@
       "org.jetbrains:annotations",
       "org.jetbrains:annotations:jar:javadoc",
       "org.jetbrains:annotations:jar:sources",
+      "org.jetbrains:jetCheck",
+      "org.jetbrains:jetCheck:jar:javadoc",
+      "org.jetbrains:jetCheck:jar:sources",
       "org.jline:jansi",
       "org.jline:jansi:jar:javadoc",
       "org.jline:jansi:jar:sources",
@@ -883,6 +904,9 @@
       "org.jetbrains:annotations",
       "org.jetbrains:annotations:jar:javadoc",
       "org.jetbrains:annotations:jar:sources",
+      "org.jetbrains:jetCheck",
+      "org.jetbrains:jetCheck:jar:javadoc",
+      "org.jetbrains:jetCheck:jar:sources",
       "org.jline:jansi",
       "org.jline:jansi:jar:javadoc",
       "org.jline:jansi:jar:sources",
