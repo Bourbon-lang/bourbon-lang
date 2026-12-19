@@ -2,7 +2,6 @@ package org.bourbon.compiler;
 
 import org.bourbon.compiler.diagnostic.Diagnostic;
 import org.bourbon.compiler.diagnostic.code.Catalog;
-import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.Effects;
 import org.bourbon.compiler.junit.JetCheck;
 import org.jetbrains.jetCheck.Generator;
@@ -16,9 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class TokenBufferTest {
 
@@ -207,9 +204,7 @@ public class TokenBufferTest {
 
         @Test
         void scannerProducesLosslessTokenBuffer() {
-            var catalog = Catalog.builder()
-                    .add(DiagnosticCode::standardErrorCodes)
-                    .build();
+            var catalog = Catalog.compilerErrorCodes().build();
 
             JetCheck.forAll(scannerInputs(), text -> {
                 var source = Source.of(text);

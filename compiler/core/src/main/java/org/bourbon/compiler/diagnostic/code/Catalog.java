@@ -1,17 +1,18 @@
 package org.bourbon.compiler.diagnostic.code;
 
+import org.bourbon.compiler.diagnostic.DiagnosticLayer;
+import org.bourbon.compiler.effects.Effect;
+import org.bourbon.compiler.effects.Effects;
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
-import org.bourbon.compiler.effects.Effect;
-import org.bourbon.compiler.effects.Effects;
-
 /// An algebraic effect providing the active registry of valid {@link DiagnosticCode}s.
 ///
-/// Used by {@link org.bourbon.compiler.diagnostic.DiagnosticLayer#validating()} to detect
+/// Used by {@link DiagnosticLayer#validating()} to detect
 /// unregistered diagnostic codes and treat them as internal compiler bugs.
 @Effect
 public final class Catalog {
@@ -58,8 +59,9 @@ public final class Catalog {
     /// Creates a fluent builder for constructing a new {@link Catalog.Handler}.
     ///
     /// @return a new {@link CatalogBuilder} instance
-    public static CatalogBuilder builder() {
-        return new CatalogBuilder();
+
+    public static CatalogBuilder compilerErrorCodes() {
+        return new CatalogBuilder().add(DiagnosticCode::compilerErrorCodes);
     }
 
     public static final class CatalogBuilder {

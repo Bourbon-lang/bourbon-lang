@@ -5,10 +5,12 @@ import org.bourbon.compiler.Sources;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
 
 import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.*;
+import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Severity;
 
 /// An {@link Advisory.Handler} sink that formats advisories onto character-grid media via {@link AdvisoryConsole}.
 ///
@@ -25,32 +27,30 @@ public class AdvisoryLayout implements Advisory.Handler {
 
     /// Coordinates the grid layout for {@code advisory} and renders it via {@link AdvisoryConsole}.
     private void layout(Advisory advisory) {
-        Advisory.Severity severity = advisory.severity();
+        var severity = advisory.severity();
         AdvisoryConsole.println(Severity(severity), Code(advisory.code()), Message(advisory.message()));
 
+        var primary = advisory.annotations().getFirst();
+
         var groupedByName = advisory.annotations().stream()
-                .collect(Collectors.groupingBy(Advisory.SourceAnnotation::sourceName));
+                .collect(Collectors.groupingBy(SourceAnnotation::sourceName));
 
         groupedByName.entrySet().stream()
-                .sorted(Comparator.comparing(this::hasPrimary, Comparator.reverseOrder()).thenComparing(Map.Entry::getKey))
+                .sorted(Comparator.comparing(hasPrimary(primary), Comparator.reverseOrder()).thenComparing(Map.Entry::getKey))
                 .forEach(entry -> {
                     var sourceName = entry.getKey();
                     int gutterWidth = 3 + (int)Math.floor(Math.log10(maxLineNumber(entry.getValue())));
                     var annotations = sortedAnnotations(entry.getValue());
-                    var primary = annotations.stream()
-                            .filter(Advisory.SourceAnnotation::isPrimary)
-                            .findFirst()
-                            .orElseGet(annotations::getFirst);
 
                     var source = Sources.require(sourceName);
                     AdvisoryConsole.println(Pointer(gutterWidth), Location(sourceName, primary.line(), primary.column()));
                     AdvisoryConsole.println(Gutter(gutterWidth));
 
-                    for (Advisory.SourceAnnotation annotation : annotations) {
+                    for (SourceAnnotation annotation : annotations) {
                         AdvisoryConsole.println(Gutter(gutterWidth, annotation.line()), Snippet(source.line(annotation.line())));
                         int offset = annotation.column() - 1;
                         int width = annotation.span().length();
-                        if (annotation.isPrimary()) {
+                        if (annotation == primary) {
                             AdvisoryConsole.println(Gutter(gutterWidth), Underline(offset, width, severity), Text(annotation.message(), severity));
                         } else {
                             AdvisoryConsole.println(Gutter(gutterWidth), Underline(offset, width), Text(annotation.message()));
@@ -61,20 +61,20 @@ public class AdvisoryLayout implements Advisory.Handler {
         AdvisoryConsole.printNewLine();
     }
 
-    private List<Advisory.SourceAnnotation> sortedAnnotations(List<Advisory.SourceAnnotation> annotations) {
+    private List<SourceAnnotation> sortedAnnotations(List<SourceAnnotation> annotations) {
         return annotations.stream()
-                .sorted(comparing(Advisory.SourceAnnotation::line, Advisory.SourceAnnotation::column))
+                .sorted(comparing(SourceAnnotation::line, SourceAnnotation::column))
                 .toList();
     }
 
-    private static int maxLineNumber(List<Advisory.SourceAnnotation> annotations) {
+    private static int maxLineNumber(List<SourceAnnotation> annotations) {
         return annotations.stream()
-                .mapToInt(Advisory.SourceAnnotation::line).max()
+                .mapToInt(SourceAnnotation::line).max()
                 .orElse(0);
     }
 
-    private boolean hasPrimary(Map.Entry<String, List<Advisory.SourceAnnotation>> entry) {
-        return entry.getValue().stream().anyMatch(Advisory.SourceAnnotation::isPrimary);
+    private Function<Map.Entry<String, List<SourceAnnotation>>, Long> hasPrimary(SourceAnnotation primary) {
+        return entry -> entry.getValue().stream().filter(it -> it == primary).count();
     }
 
     private <T> Comparator<T> comparing(ToIntFunction<T> first, ToIntFunction<T> second) {

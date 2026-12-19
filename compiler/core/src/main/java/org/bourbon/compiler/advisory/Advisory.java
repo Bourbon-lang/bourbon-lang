@@ -1,12 +1,11 @@
 package org.bourbon.compiler.advisory;
 
-import java.util.List;
-
-import org.bourbon.compiler.SourceSpan;
-import org.bourbon.compiler.diagnostic.Diagnostic;
 import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.Effect;
 import org.bourbon.compiler.effects.Effects;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /// A user-facing compiler advisory comprising a diagnostic fact and actionable suggestions.
 ///
@@ -25,35 +24,31 @@ import org.bourbon.compiler.effects.Effects;
 /// The typical way to surface advisories to the user is by printing formatted output to the terminal console.
 /// Or surfacing them to LSP as problem markers, or use suggested fixes to autofix the source code, etc.
 @Effect
-public sealed interface Advisory {
+public record Advisory(
+        DiagnosticCode code,
+        Severity severity,
+        String message,
+        List<SourceAnnotation> annotations,
+        List<Suggestion> suggestions,
+        List<Note> notes) {
 
-    static Advisory of(Diagnostic diagnostic) {
-        return new DiagnosticAdvisory(diagnostic, List.of());
+    public static AdvisoryBase error(DiagnosticCode code) {
+        return error(code, code.title());
     }
 
-    enum Severity {
-        ERROR,
-        WARNING,
-        INFO,
-        NOTE,
+    public static AdvisoryBase warning(DiagnosticCode code) {
+        return warning(code, code.title());
     }
 
-    record SourceAnnotation(SourceSpan span, String message, boolean isPrimary) {
-        public int line() { return span.line(); }
-        public int column() { return span.column(); }
-        public String sourceName() { return span.name().name(); }
+    public static AdvisoryBase error(DiagnosticCode code, String message) {
+        return new AdvisoryBase(Severity.ERROR, code, message);
     }
-
-    DiagnosticCode code();
-    Severity severity();
-    String message();
-    List<SourceAnnotation> annotations();
-    default List<Suggestion> suggestions() {
-        return List.of();
+    public static AdvisoryBase warning(DiagnosticCode code, String message) {
+        return new AdvisoryBase(Severity.WARNING, code, message);
     }
 
     @Effect.Handler
-    interface Handler {
+    public interface Handler {
         /// Handle advisory submission effect.
         ///
         /// What this means is up to the handler implementation.
@@ -73,31 +68,56 @@ public sealed interface Advisory {
         Effects.get(Advisory.Handler.class).submit(advisory);
     }
 
-    /// Simplest advisory derived directly from an existing diagnostic.
-    record DiagnosticAdvisory(Diagnostic diagnostic, List<Suggestion> suggestions) implements Advisory {
 
-        public DiagnosticCode code() {
-            return diagnostic.code();
+    public static final class AdvisoryBase {
+        private final Severity severity;
+        private final DiagnosticCode code;
+        private final String message;
+
+        private AdvisoryBase(Severity severity, DiagnosticCode code, String message) {
+            this.severity = severity;
+            this.code = code;
+            this.message = message;
         }
 
-        public Severity severity() {
-            return switch (diagnostic.severity()) {
-                case Diagnostic.Severity.ERROR -> Severity.ERROR;
-                case Diagnostic.Severity.WARNING -> Severity.WARNING;
-                case Diagnostic.Severity.INFO -> Severity.INFO;
-                case Diagnostic.Severity.NOTE -> Severity.NOTE;
-            };
+        public AdvisoryBuilder with(SourceAnnotation primaryAnnotation) {
+            return new AdvisoryBuilder(this).with(primaryAnnotation);
         }
 
-        public String message() {
-            return diagnostic.message();
+    }
+
+    public static final class AdvisoryBuilder {
+        private final AdvisoryBase base;
+        private final List<SourceAnnotation> annotations = new ArrayList<>();
+        private final List<Suggestion> suggestions = new ArrayList<>();
+        private final List<Note> notes = new ArrayList<>();
+
+        private AdvisoryBuilder(AdvisoryBase base) {
+            this.base = base;
         }
 
-        @Override public List<SourceAnnotation> annotations() {
-            return diagnostic.labels().stream()
-                    .map(label -> new SourceAnnotation(label.span(), label.message(), label.isPrimary()))
-                    .toList();
+        public AdvisoryBuilder with(SourceAnnotation annotation) {
+            annotations.add(annotation);
+            return this;
         }
 
+        public AdvisoryBuilder note(Note note) {
+            notes.add(note);
+            return this;
+        }
+
+        public Advisory build() {
+            return new Advisory(base.code, base.severity, base.message,
+                    List.copyOf(annotations),
+                    List.copyOf(suggestions),
+                    List.copyOf(notes));
+        }
+
+        @SuppressWarnings("UnusedReturnValue")
+        public Advisory submit() {
+            var advisory = build();
+            Advisory.submit(advisory);
+            return advisory;
+        }
     }
 }

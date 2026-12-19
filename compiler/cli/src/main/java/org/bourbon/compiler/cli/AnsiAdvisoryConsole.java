@@ -1,17 +1,9 @@
 package org.bourbon.compiler.cli;
 
-import org.bourbon.compiler.advisory.Advisory;
-import org.bourbon.compiler.advisory.Advisory.Severity;
 import org.bourbon.compiler.advisory.AdvisoryConsole;
 import org.bourbon.compiler.advisory.AdvisoryConsole.Part;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Code;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Gutter;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Location;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Message;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Pointer;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Snippet;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Text;
-import org.bourbon.compiler.advisory.AdvisoryConsole.Part.Underline;
+import org.bourbon.compiler.advisory.AdvisoryConsole.Part.*;
+import org.bourbon.compiler.advisory.Severity;
 import org.jline.utils.AttributedStringBuilder;
 import org.jline.utils.AttributedStyle;
 import org.jspecify.annotations.Nullable;
@@ -20,7 +12,7 @@ public record AnsiAdvisoryConsole(Style style) implements AdvisoryConsole.Handle
 
     public enum Style {
         NerdFont {
-            @Override String getSymbol(Advisory.Severity severity) {
+            @Override String getSymbol(Severity severity) {
                 return switch (severity) {
                     case ERROR -> "\uF057 ";
                     case WARNING -> "\uF071 ";
@@ -30,7 +22,7 @@ public record AnsiAdvisoryConsole(Style style) implements AdvisoryConsole.Handle
         },
 
         Unicode {
-            @Override String getSymbol(Advisory.Severity severity) {
+            @Override String getSymbol(Severity severity) {
                 return switch (severity) {
                     case ERROR -> "✗ ";
                     case WARNING -> "⚠ ";
@@ -40,14 +32,14 @@ public record AnsiAdvisoryConsole(Style style) implements AdvisoryConsole.Handle
         },
 
         ASCII {
-            @Override String getSymbol(Advisory.Severity severity) {
+            @Override String getSymbol(Severity severity) {
                 return "";
             }
         };
 
-        abstract String getSymbol(Advisory.Severity severity);
+        abstract String getSymbol(Severity severity);
 
-        AttributedStyle getSeverityStyle(Advisory.Severity severity) {
+        AttributedStyle getSeverityStyle(Severity severity) {
             return switch (severity) {
                 case ERROR -> boldRed();
                 case WARNING -> boldYellow();

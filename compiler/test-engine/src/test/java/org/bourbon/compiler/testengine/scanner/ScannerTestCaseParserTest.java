@@ -5,7 +5,6 @@ import org.bourbon.compiler.SourceSpan;
 import org.bourbon.compiler.Token;
 import org.bourbon.compiler.TokenType;
 import org.bourbon.compiler.diagnostic.code.Catalog;
-import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.Effects;
 import org.bourbon.compiler.literal.NumberLiteral;
 import org.bourbon.compiler.testengine.TestCaseError;
@@ -307,8 +306,7 @@ public class ScannerTestCaseParserTest {
         private ScannerTestCase parseTestCase(Source source) {
             var parser = new ScannerTestCaseParser(source);
             return Effects.handle(parser::parseTestCase)
-                    .with(Catalog.Handler.class, Catalog.builder()
-                            .add(DiagnosticCode::standardErrorCodes)
+                    .with(Catalog.Handler.class, Catalog.compilerErrorCodes()
                             .add(TestCaseError.class)
                             .build())
                     .get();

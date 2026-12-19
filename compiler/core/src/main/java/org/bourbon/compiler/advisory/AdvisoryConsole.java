@@ -21,7 +21,7 @@ public final class AdvisoryConsole {
 
     public sealed interface Part {
 
-        static Part Severity(Advisory.Severity severity) { return new Severity(severity); }
+        static Part Severity(org.bourbon.compiler.advisory.Severity severity) { return new Severity(severity); }
         static Part Code(DiagnosticCode code) { return new Code(code); }
         static Part Message(CharSequence message) { return new Message(message); }
 
@@ -31,13 +31,13 @@ public final class AdvisoryConsole {
         static Part Gutter(int width) { return new Gutter(width); }
         static Part Gutter(int width, int lineNumber) { return new Gutter(width, lineNumber); }
         static Part Snippet(CharSequence sourceLine) { return new Snippet(sourceLine); }
-        static Part Underline(int offset, int length) { return new Underline(offset, length, Advisory.Severity.NOTE); }
-        static Part Underline(int offset, int length, Advisory.Severity severity) { return new Underline(offset, length, severity); }
-        static Part Text(CharSequence text) { return new Text(text, Advisory.Severity.NOTE); }
-        static Part Text(CharSequence text, Advisory.Severity severity) { return new Text(text, severity); }
+        static Part Underline(int offset, int length) { return new Underline(offset, length, org.bourbon.compiler.advisory.Severity.NOTE); }
+        static Part Underline(int offset, int length, org.bourbon.compiler.advisory.Severity severity) { return new Underline(offset, length, severity); }
+        static Part Text(CharSequence text) { return new Text(text, org.bourbon.compiler.advisory.Severity.NOTE); }
+        static Part Text(CharSequence text, org.bourbon.compiler.advisory.Severity severity) { return new Text(text, severity); }
 
         /// Advisory severity part
-        record Severity(Advisory.Severity severity) implements Part {}
+        record Severity(org.bourbon.compiler.advisory.Severity severity) implements Part {}
 
         /// Diagnostic code part
         record Code(DiagnosticCode code) implements Part {}
@@ -60,10 +60,10 @@ public final class AdvisoryConsole {
         }
 
         /// Underline a span of text in the preceding source line.
-        record Underline(int offset, int width, Advisory.Severity severity) implements Part {}
+        record Underline(int offset, int width, org.bourbon.compiler.advisory.Severity severity) implements Part {}
 
         /// Text to be displayed styled at the specified severity level
-        record Text(CharSequence text, Advisory.Severity severity) implements Part {}
+        record Text(CharSequence text, org.bourbon.compiler.advisory.Severity severity) implements Part {}
     }
 
     @Effect.Handler

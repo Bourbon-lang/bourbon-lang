@@ -4,7 +4,6 @@ import org.bourbon.compiler.Label;
 import org.bourbon.compiler.Source;
 import org.bourbon.compiler.SourceSpan;
 import org.bourbon.compiler.SourceSpan.SourceName;
-import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.diagnostic.Diagnostic;
 import org.bourbon.compiler.diagnostic.Diagnostic.Severity;
 import org.bourbon.compiler.diagnostic.code.Catalog;
@@ -43,7 +42,7 @@ public class TestCaseDiagnosticParser {
     }
 
     public static boolean isDiagnosticStart(Source source) {
-        for (var severity : Advisory.Severity.values()) {
+        for (var severity : Severity.values()) {
             var severityName = severity.name().toLowerCase(Locale.ROOT);
             if (source.peek(severityName)) return true;
         }

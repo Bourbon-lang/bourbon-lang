@@ -1,9 +1,10 @@
 package org.bourbon.compiler.advisory;
 
 import org.bourbon.compiler.advisory.AdvisoryConsole.Part;
+import org.bourbon.compiler.diagnostic.code.CompilerBug;
 import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
-import org.bourbon.compiler.diagnostic.code.InternalErrorCode;
-import org.bourbon.compiler.diagnostic.code.SyntaxErrorCode;
+import org.bourbon.compiler.diagnostic.code.IOError;
+import org.bourbon.compiler.diagnostic.code.SyntaxError;
 import org.bourbon.compiler.effects.Effects;
 import org.bourbon.compiler.effects.io.Stderr;
 import org.bourbon.compiler.util.Records;
@@ -22,24 +23,25 @@ import java.util.Locale;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static org.bourbon.compiler.advisory.Advisory.Severity.ERROR;
 import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.*;
+import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.Severity;
+import static org.bourbon.compiler.advisory.Severity.*;
 
 public class AsciiAdvisoryConsoleTest {
 
     static List<Arguments.ArgumentSet> asciiPartsOutput = List.of(
             argumentSet(ERROR),
-            argumentSet(Advisory.Severity.WARNING),
-            argumentSet(Advisory.Severity.INFO),
-            argumentSet(Advisory.Severity.NOTE),
+            argumentSet(WARNING),
+            argumentSet(INFO),
+            argumentSet(NOTE),
 
-            argumentSet(InternalErrorCode.CompilerBug),
-            argumentSet(InternalErrorCode.IoError),
-            argumentSet(InternalErrorCode.IoFileNotFound),
+            argumentSet(CompilerBug.CompilerBug),
+            argumentSet(IOError.IoError),
+            argumentSet(IOError.IoFileNotFound),
 
-            argumentSet(SyntaxErrorCode.UnexpectedCharacter),
-            argumentSet(SyntaxErrorCode.UnbalancedMultilineComment),
-            argumentSet(SyntaxErrorCode.NumericLiteralError),
+            argumentSet(SyntaxError.UnexpectedCharacter),
+            argumentSet(SyntaxError.UnbalancedMultilineComment),
+            argumentSet(SyntaxError.NumericLiteralError),
 
             argumentSet(parts(Pointer(5)), "   --> "),
             argumentSet(parts(Pointer(4)), "  --> "),
@@ -61,7 +63,7 @@ public class AsciiAdvisoryConsoleTest {
             argumentSet(parts(Underline(5, 0)), "     ^ "),
 
             // advisory header
-            argumentSet(parts(Severity(ERROR), Code(InternalErrorCode.CompilerBug), Message("This is test message")), "error[INT0000]: This is test message"),
+            argumentSet(parts(Severity(ERROR), Code(CompilerBug.CompilerBug), Message("This is test message")), "error[INT0000]: This is test message"),
             argumentSet(parts(Pointer(4), Location("<test>", 12, 3)), "  --> <test>:12:3"),
             argumentSet(parts(Gutter(4, 12), Snippet("    value foo = 1.2M;")), " 12 |     value foo = 1.2M;"),
             argumentSet(parts(Gutter(4), Underline(10, 3)), "    |           ^^^ ")
@@ -92,7 +94,7 @@ public class AsciiAdvisoryConsoleTest {
                 """;
 
         var actualOutput = withEffects(() -> {
-            AdvisoryConsole.println(Severity(ERROR), Code(SyntaxErrorCode.NumericLiteralError), Message("Multiple decimal points in numeric literal"));
+            AdvisoryConsole.println(Severity(ERROR), Code(SyntaxError.NumericLiteralError), Message("Multiple decimal points in numeric literal"));
             AdvisoryConsole.println(Pointer(4), Location("<test>", 12, 4));
             AdvisoryConsole.println(Gutter(4));
             AdvisoryConsole.println(Gutter(4, 12), Snippet("1.2.3"));
@@ -123,7 +125,7 @@ public class AsciiAdvisoryConsoleTest {
         return () -> AdvisoryConsole.println(parts);
     }
 
-    private static Arguments.ArgumentSet argumentSet(Advisory.Severity severity) {
+    private static Arguments.ArgumentSet argumentSet(org.bourbon.compiler.advisory.Severity severity) {
         var part = Severity(severity);
         return argumentSet(parts(part), severity.name().toLowerCase(Locale.ROOT));
     }

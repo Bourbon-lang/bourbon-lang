@@ -1,14 +1,16 @@
 package org.bourbon.compiler.cli;
 
-import org.bourbon.compiler.advisory.Advisory;
 import org.bourbon.compiler.advisory.AdvisoryConsole;
 import org.bourbon.compiler.advisory.AdvisoryConsole.Part;
 import org.bourbon.compiler.advisory.AsciiAdvisoryConsole;
-import org.bourbon.compiler.diagnostic.code.InternalErrorCode;
-import org.bourbon.compiler.diagnostic.code.SyntaxErrorCode;
+import org.bourbon.compiler.advisory.Severity;
+import org.bourbon.compiler.diagnostic.code.CompilerBug;
+import org.bourbon.compiler.diagnostic.code.IOError;
+import org.bourbon.compiler.diagnostic.code.SyntaxError;
 import org.bourbon.compiler.effects.Effects;
 import org.bourbon.compiler.effects.io.PrintWriter;
 import org.bourbon.compiler.effects.io.Stderr;
+import org.bourbon.compiler.effects.io.Stdout;
 import org.bourbon.compiler.util.Records;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
@@ -23,8 +25,8 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import static org.bourbon.compiler.advisory.Advisory.Severity.ERROR;
 import static org.bourbon.compiler.advisory.AdvisoryConsole.Part.*;
+import static org.bourbon.compiler.advisory.Severity.ERROR;
 import static org.bourbon.compiler.junit.CompilerAssertions.assertAnsiEquals;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,17 +46,17 @@ public class AnsiAdvisoryConsoleTest {
     static List<Arguments.ArgumentSet> ansiPartsOutput = List.of(
             // Severities with ASCII style: name in bold color (no prefix symbol)
             argumentSet(parts(Severity(ERROR)), BOLD_RED + "error" + RESET),
-            argumentSet(parts(Severity(Advisory.Severity.WARNING)), BOLD_YELLOW + "warning" + RESET),
-            argumentSet(parts(Severity(Advisory.Severity.INFO)), BOLD_CYAN + "info" + RESET),
-            argumentSet(parts(Severity(Advisory.Severity.NOTE)), BOLD_GREEN + "note" + RESET),
+            argumentSet(parts(Severity(Severity.WARNING)), BOLD_YELLOW + "warning" + RESET),
+            argumentSet(parts(Severity(Severity.INFO)), BOLD_CYAN + "info" + RESET),
+            argumentSet(parts(Severity(Severity.NOTE)), BOLD_GREEN + "note" + RESET),
 
             // Diagnostic Codes: bold brackets and code
-            argumentSet(parts(Code(InternalErrorCode.CompilerBug)), BOLD + "[INT0000]" + RESET),
-            argumentSet(parts(Code(InternalErrorCode.IoError)), BOLD + "[INT0001]" + RESET),
-            argumentSet(parts(Code(InternalErrorCode.IoFileNotFound)), BOLD + "[INT0002]" + RESET),
-            argumentSet(parts(Code(SyntaxErrorCode.UnexpectedCharacter)), BOLD + "[SYN0001]" + RESET),
-            argumentSet(parts(Code(SyntaxErrorCode.UnbalancedMultilineComment)), BOLD + "[SYN0002]" + RESET),
-            argumentSet(parts(Code(SyntaxErrorCode.NumericLiteralError)), BOLD + "[SYN0003]" + RESET),
+            argumentSet(parts(Code(CompilerBug.CompilerBug)), BOLD + "[INT0000]" + RESET),
+            argumentSet(parts(Code(IOError.IoError)), BOLD + "[INT0001]" + RESET),
+            argumentSet(parts(Code(IOError.IoFileNotFound)), BOLD + "[INT0002]" + RESET),
+            argumentSet(parts(Code(SyntaxError.UnexpectedCharacter)), BOLD + "[SYN0001]" + RESET),
+            argumentSet(parts(Code(SyntaxError.UnbalancedMultilineComment)), BOLD + "[SYN0002]" + RESET),
+            argumentSet(parts(Code(SyntaxError.NumericLiteralError)), BOLD + "[SYN0003]" + RESET),
 
             // Pointer: bold blue arrow with leading spaces
             argumentSet(parts(Pointer(5)), BOLD_BLUE + "   --> " + RESET),
@@ -87,17 +89,17 @@ public class AnsiAdvisoryConsoleTest {
             argumentSet(parts(Underline(5, 0, ERROR)), "     " + BOLD_RED + "^" + RESET + " "),
 
             // Underline with other severities
-            argumentSet(parts(Underline(0, 3, Advisory.Severity.WARNING)), BOLD_YELLOW + "^^^" + RESET + " "),
-            argumentSet(parts(Underline(0, 3, Advisory.Severity.NOTE)), BOLD_GREEN + "^^^" + RESET + " "),
-            argumentSet(parts(Underline(0, 3, Advisory.Severity.INFO)), BOLD_CYAN + "^^^" + RESET + " "),
+            argumentSet(parts(Underline(0, 3, Severity.WARNING)), BOLD_YELLOW + "^^^" + RESET + " "),
+            argumentSet(parts(Underline(0, 3, Severity.NOTE)), BOLD_GREEN + "^^^" + RESET + " "),
+            argumentSet(parts(Underline(0, 3, Severity.INFO)), BOLD_CYAN + "^^^" + RESET + " "),
 
             // Text: styled with severity
             argumentSet(parts(Text("Invalid decimal literal!", ERROR)), BOLD_RED + "Invalid decimal literal!" + RESET),
-            argumentSet(parts(Text("Consider removing this", Advisory.Severity.NOTE)), BOLD_GREEN + "Consider removing this" + RESET),
+            argumentSet(parts(Text("Consider removing this", Severity.NOTE)), BOLD_GREEN + "Consider removing this" + RESET),
 
             // Advisory header compound line
             argumentSet(
-                    parts(Severity(ERROR), Code(InternalErrorCode.CompilerBug), Message("This is test message")),
+                    parts(Severity(ERROR), Code(CompilerBug.CompilerBug), Message("This is test message")),
                     BOLD_RED + "error" + RESET + BOLD + "[INT0000]" + BOLD_WHITE + ": This is test message" + RESET
             ),
 
@@ -166,7 +168,7 @@ public class AnsiAdvisoryConsoleTest {
                 "\n";
 
         var actualOutput = withEffects(AnsiAdvisoryConsole.Style.ASCII, () -> {
-            AdvisoryConsole.println(Severity(ERROR), Code(SyntaxErrorCode.NumericLiteralError), Message("Multiple decimal points in numeric literal"));
+            AdvisoryConsole.println(Severity(ERROR), Code(SyntaxError.NumericLiteralError), Message("Multiple decimal points in numeric literal"));
             AdvisoryConsole.println(Pointer(4), Location("<test>", 12, 4));
             AdvisoryConsole.println(Gutter(4));
             AdvisoryConsole.println(Gutter(4, 12), Snippet("1.2.3"));
@@ -190,7 +192,7 @@ public class AnsiAdvisoryConsoleTest {
     @Test
     void pureTextOutputMatchesAsciiConsole() {
         Runnable render = () -> {
-            AdvisoryConsole.println(Severity(ERROR), Code(SyntaxErrorCode.NumericLiteralError), Message("Multiple decimal points in numeric literal"));
+            AdvisoryConsole.println(Severity(ERROR), Code(SyntaxError.NumericLiteralError), Message("Multiple decimal points in numeric literal"));
             AdvisoryConsole.println(Pointer(4), Location("<test>", 12, 4));
             AdvisoryConsole.println(Gutter(4));
             AdvisoryConsole.println(Gutter(4, 12), Snippet("1.2.3"));
@@ -220,9 +222,12 @@ public class AnsiAdvisoryConsoleTest {
         var stderr = new ByteArrayOutputStream();
         var stream = new PrintStream(stderr, true, StandardCharsets.UTF_8);
 
+        var stdout = Stdout.of(new PrintStream(stream));
         Effects.handle(runnable)
                 .with(AdvisoryConsole.Handler.class, new AsciiAdvisoryConsole())
-                .with(Stderr.Handler.class, Stderr.of(new java.io.PrintStream(stream)))
+                .with(Stderr.Handler.class, Stderr.of(new PrintStream(stream)))
+                .with(Stdout.Handler.class, stdout)
+                .with(PrintWriter.Handler.class, stdout)
                 .call();
 
         stream.flush();

@@ -15,6 +15,11 @@ public sealed interface LineIndex permits DenseLineIndex, LineIndex.Slice {
     int lineNumberOf(int offset);
 
     int columnNumberOf(int offset);
+
+    default int offsetOf(int line, int column) {
+        return lineOffset(line) + column - 1;
+    }
+
     /// Return a number of lines in the source file
     int lines();
 
@@ -66,6 +71,7 @@ public sealed interface LineIndex permits DenseLineIndex, LineIndex.Slice {
             Objects.checkIndex(offset, size() + 1);
             return original.columnNumberOf(offset + startOffset);
         }
+
         @Override public int lines() {
             return lineCount;
         }

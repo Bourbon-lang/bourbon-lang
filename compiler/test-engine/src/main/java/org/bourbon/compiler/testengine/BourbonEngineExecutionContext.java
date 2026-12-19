@@ -1,7 +1,6 @@
 package org.bourbon.compiler.testengine;
 
 import org.bourbon.compiler.diagnostic.code.Catalog;
-import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.Effects;
 import org.bourbon.compiler.effects.io.Stderr;
 import org.bourbon.compiler.effects.io.Stdout;
@@ -27,8 +26,7 @@ public record BourbonEngineExecutionContext(ExecutionRequest executionRequest) i
         var reportEntries = new HashMap<String, String>();
         try {
             Effects.handle(task)
-                    .with(Catalog.Handler.class, Catalog.builder()
-                            .add(DiagnosticCode::standardErrorCodes)
+                    .with(Catalog.Handler.class, Catalog.compilerErrorCodes()
                             .add(TestCaseError.class)
                             .build())
                     .with(Stdout.Handler.class, Stdout.of(stdoutStream))

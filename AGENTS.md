@@ -12,3 +12,7 @@
   - Either the task is completed or it cannot be objectively completed within the given parameters. In the latter case, report back with the finding and stop trying immediately.
   - In both cases, return immediately to the non-coding advisory role.
 - **Strict Invariant**: Any override to this rule requires explicit confirmation from the user.
+
+# Agent Workspace Rules
+- Do NOT generate, scaffold, or save skills in this workspace (no `skills/` or `.agents/skills/` directories).
+- If reusable instructions or workflows are required, save them globally to `~/.gemini/config/skills/` or output them directly in the chat.

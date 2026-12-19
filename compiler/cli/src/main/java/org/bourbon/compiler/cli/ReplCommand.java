@@ -11,7 +11,6 @@ import org.bourbon.compiler.diagnostic.Diagnostic;
 import org.bourbon.compiler.diagnostic.DiagnosticLayer;
 import org.bourbon.compiler.diagnostic.DiagnosticPipeline;
 import org.bourbon.compiler.diagnostic.code.Catalog;
-import org.bourbon.compiler.diagnostic.code.DiagnosticCode;
 import org.bourbon.compiler.effects.Effects;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
@@ -84,8 +83,7 @@ public final class ReplCommand implements Callable<Integer> {
                 var builder = TokenBuffer.ofInputSize(source.length());
 
                 Effects.handle(() -> scanner.scanTokens(builder))
-                        .with(Catalog.Handler.class, Catalog.builder()
-                                .add(DiagnosticCode::standardErrorCodes)
+                        .with(Catalog.Handler.class, Catalog.compilerErrorCodes()
                                 .build())
                         .with(Diagnostic.Handler.class, DiagnosticPipeline.of()
                                 .layer(DiagnosticLayer.validating())
